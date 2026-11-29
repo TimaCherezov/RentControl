@@ -129,7 +129,7 @@ builder.Services.AddMassTransit(cfg =>
     {
         outbox.UsePostgres();
         outbox.QueryDelay = TimeSpan.FromSeconds(1);
-        outbox.UseBusOutbox();
+        outbox.UseBusOutbox(o => o.DisableDeliveryService());
     });
 
     cfg.UsingRabbitMq(
