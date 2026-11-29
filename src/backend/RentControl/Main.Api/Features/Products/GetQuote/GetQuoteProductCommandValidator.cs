@@ -5,13 +5,14 @@ using Microsoft.Extensions.Options;
 
 namespace Main.Api.Features.Products.GetQuote;
 
-public class GetQuoteProductRequestValidator
-    : AbstractValidator<GetQuoteProductRequest>
+public class GetQuoteProductCommandValidator
+    : AbstractValidator<GetQuoteProductCommand>
 {
-    public GetQuoteProductRequestValidator(IOptions<BookingOptions> bookingOptions)
+    public GetQuoteProductCommandValidator(IOptions<BookingOptions> bookingOptions)
     {
         var maxDuration = bookingOptions.Value.MaxBookingDuration;
 
+        RuleFor(x => x.Id).Id();
         RuleFor(x => x.StartAt).NotInPast();
         RuleFor(x => x.EndAt)
             .GreaterThan(x => x.StartAt)
