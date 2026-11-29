@@ -13,6 +13,7 @@
       <ProjectReference Include="..\Main.Worker\Main.Worker.csproj" />
       <ProjectReference Include="..\Payments.Api\Payments.Api.csproj" />
       <ProjectReference Include="..\Realtime.Api\Realtime.Api.csproj" />
+      <ProjectReference Include="..\RentControl.Common\RentControl.Common.csproj" IsAspireProjectResource="false" />
     </ItemGroup>
 
     <ItemGroup>
