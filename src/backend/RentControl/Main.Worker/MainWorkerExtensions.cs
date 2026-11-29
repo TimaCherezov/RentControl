@@ -16,6 +16,7 @@ public static class MainWorkerExtensions
             {
                 outbox.UsePostgres();
                 outbox.QueryDelay = TimeSpan.FromSeconds(1);
+                outbox.UseBusOutbox();
             });
 
             cfg.AddConfigureEndpointsCallback((context, _, endpoint) =>
