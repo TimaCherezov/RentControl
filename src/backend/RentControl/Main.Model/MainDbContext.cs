@@ -14,6 +14,7 @@ public class MainDbContext(DbContextOptions<MainDbContext> options) : DbContext(
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<ProductUnit> ProductUnits => Set<ProductUnit>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<WorkerTaskState> WorkerTaskStates => Set<WorkerTaskState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -24,6 +25,7 @@ public class MainDbContext(DbContextOptions<MainDbContext> options) : DbContext(
         modelBuilder.ApplyConfiguration(new ProductImageConfiguration());
         modelBuilder.ApplyConfiguration(new ProductUnitConfiguration());
         modelBuilder.ApplyConfiguration(new LocationConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkerTaskStateConfiguration());
 
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();

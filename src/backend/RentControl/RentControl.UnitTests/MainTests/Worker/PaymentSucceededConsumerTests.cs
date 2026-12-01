@@ -27,7 +27,7 @@ public class PaymentSucceededConsumerTests
             .Setup(b => b.GetByIdAsync(bookingId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Booking?)null);
         var consumer = CreateConsumer();
-        var context = TestConsumeContext.For(new PaymentSucceeded(bookingId));
+        var context = CreateContext(bookingId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => consumer.Consume(context.Object));
     }
@@ -42,10 +42,7 @@ public class PaymentSucceededConsumerTests
             .Setup(b => b.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
         var consumer = CreateConsumer();
-        var context = TestConsumeContext.For(new PaymentSucceeded(booking.Id));
-        context
-            .Setup(p => p.Publish(It.IsAny<OrderChanged>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var context = CreateContext(booking.Id);
 
         await consumer.Consume(context.Object);
 
@@ -63,7 +60,7 @@ public class PaymentSucceededConsumerTests
             .Setup(b => b.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
         var consumer = CreateConsumer();
-        var context = TestConsumeContext.For(new PaymentSucceeded(booking.Id));
+        var context = CreateContext(booking.Id);
         OrderChanged? published = null;
         context
             .Setup(p => p.Publish(It.IsAny<OrderChanged>(), It.IsAny<CancellationToken>()))
@@ -77,6 +74,9 @@ public class PaymentSucceededConsumerTests
         Assert.Equal("Confirmed", published?.Status);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    private static Mock<ConsumeContext<PaymentSucceeded>> CreateContext(Guid bookingId) =>
+        TestConsumeContext.For(new PaymentSucceeded(bookingId));
 
     private PaymentSucceededConsumer CreateConsumer() =>
         new(_uow.Object, Mock.Of<ILogger<PaymentSucceededConsumer>>());

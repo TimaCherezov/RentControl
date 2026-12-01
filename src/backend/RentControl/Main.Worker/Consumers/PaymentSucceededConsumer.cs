@@ -20,7 +20,10 @@ public class PaymentSucceededConsumer(
 
         if (booking.BookingStatus == BookingStatusEnum.Confirmed)
         {
-            return; 
+            logger.LogDebug(
+                "Бронь {BookingId} уже подтверждена, PaymentSucceeded пропущен",
+                message.BookingId);
+            return;
         }
 
         booking.BookingStatus = BookingStatusEnum.Confirmed;

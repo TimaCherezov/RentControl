@@ -41,6 +41,7 @@ public sealed class MainApiFixture : IAsyncLifetime
 
     /// <summary>AMQP-строка подключения к тестовому RabbitMQ.</summary>
     public string RabbitMqConnectionString => _rabbit.GetConnectionString();
+    public IServiceProvider WorkerServices => _worker.Services;
 
     /// <summary>Issuer из конфигурации сервиса.</summary>
     public string Issuer => GetJwtSetting("Issuer");

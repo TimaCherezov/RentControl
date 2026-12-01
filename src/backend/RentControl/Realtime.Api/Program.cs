@@ -13,6 +13,11 @@ builder.Services.AddOpenApi();
 builder.Services.AddMassTransit(configurator =>
 {
     configurator.AddConsumer<OrderChangedConsumer>();
+    configurator.AddConsumer<OrderChangedFaultConsumer>();
+    configurator.AddConfigureEndpointsCallback((_, _, endpoint) =>
+    {
+        endpoint.UseStandardMessageRetry();
+    });
 
     configurator.UsingRabbitMq((context, rabbitMq) =>
     {

@@ -18,5 +18,18 @@ public interface IBookingRepository
         BookingStatusEnum? status = null,
         CancellationToken cancellationToken = default
     );
+    Task<List<StaleBookingCandidate>> GetStalePendingCandidatesAsync(
+        DateTimeOffset staleBefore,
+        int take,
+        CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Отменяет бронь, только если её <see cref="Booking.StatusChangedAt"/> всё ещё
+    /// равен прочитанному значению. Возвращает false при concurrent-изменении.
+    /// </summary>
+    Task<bool> TryCancelStalePendingAsync(
+        Guid id,
+        DateTimeOffset expectedStatusChangedAt,
+        DateTimeOffset newStatusChangedAt,
+        CancellationToken cancellationToken = default);
     void Add(Booking booking);
 }

@@ -29,6 +29,7 @@ builder.Services.AddMediator(cfg =>
 builder.Services.AddMassTransit(cfg =>
 {
     cfg.AddConsumer<OrderCreatedConsumer>();
+    cfg.AddConsumer<OrderCreatedFaultConsumer>();
 
     cfg.AddEntityFrameworkOutbox<PaymentsDbContext>(outbox =>
     {
@@ -37,9 +38,10 @@ builder.Services.AddMassTransit(cfg =>
         outbox.UseBusOutbox();
     });
 
-    cfg.AddConfigureEndpointsCallback((context, name, endpoint) =>
+    cfg.AddConfigureEndpointsCallback((context, _, endpoint) =>
     {
         endpoint.UseEntityFrameworkOutbox<PaymentsDbContext>(context);
+        endpoint.UseStandardMessageRetry();
     });
 
     cfg.UsingRabbitMq((context, rmq) =>
