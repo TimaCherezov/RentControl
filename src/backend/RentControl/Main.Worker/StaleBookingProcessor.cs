@@ -87,17 +87,27 @@ public sealed class StaleBookingProcessor(
         }
         catch (Exception exception)
         {
-            await stateStore.MarkFailedAsync(
-                TaskName,
-                bookingId,
-                leaseOwner,
-                exception.ToString(),
-                CancellationToken.None);
-
             logger.LogError(
                 exception,
                 "Не удалось обработать зависшую бронь {BookingId}",
                 bookingId);
+
+            try
+            {
+                await stateStore.MarkFailedAsync(
+                    TaskName,
+                    bookingId,
+                    leaseOwner,
+                    exception.ToString(),
+                    CancellationToken.None);
+            }
+            catch (Exception stateException)
+            {
+                logger.LogError(
+                    stateException,
+                    "Не удалось сохранить состояние Failed для зависшей брони {BookingId}",
+                    bookingId);
+            }
         }
     }
 }

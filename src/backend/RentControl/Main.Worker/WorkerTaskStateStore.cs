@@ -1,4 +1,5 @@
 using Main.Model;
+using Main.Model.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Main.Worker;
@@ -7,9 +8,9 @@ internal sealed class WorkerTaskStateStore(
     IDbContextFactory<MainDbContext> dbContextFactory,
     MainDbContext dbContext) : IWorkerTaskStateStore
 {
-    private const string Processing = "Processing";
-    private const string Completed = "Completed";
-    private const string Failed = "Failed";
+    private const string Processing = nameof(WorkerTaskStatus.Processing);
+    private const string Completed = nameof(WorkerTaskStatus.Completed);
+    private const string Failed = nameof(WorkerTaskStatus.Failed);
 
     public async Task<WorkerTaskLeaseResult> TryAcquireAsync(
         string taskName,
@@ -63,7 +64,7 @@ internal sealed class WorkerTaskStateStore(
                 state => state.TaskName == taskName && state.EntityId == entityId,
                 cancellationToken);
 
-        return existing.Status == Main.Model.Models.WorkerTaskStatus.Completed
+        return existing.Status == WorkerTaskStatus.Completed
             ? new WorkerTaskLeaseResult(WorkerTaskLeaseStatus.AlreadyCompleted)
             : new WorkerTaskLeaseResult(
                 WorkerTaskLeaseStatus.LeaseHeld,

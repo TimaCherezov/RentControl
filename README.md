@@ -1,3 +1,5 @@
+# RentControl
+
 ## RabbitMQ: топология
 
 MassTransit создаёт `fanout-exchange` для каждого типа сообщения и связывает его с очередями соответствующих consumers.
