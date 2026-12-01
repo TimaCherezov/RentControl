@@ -1,6 +1,7 @@
 using Main.Model;
 using Main.Worker.Consumers;
 using MassTransit;
+using RentControl.ServiceDefaults;
 
 namespace Main.Worker;
 
@@ -8,10 +9,15 @@ public static class MainWorkerExtensions
 {
     public static IHostApplicationBuilder AddMainWorkerBus(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddScoped<IWorkerTaskStateStore, WorkerTaskStateStore>();
+        builder.Services.AddScoped<StaleBookingProcessor>();
+        builder.Services.AddHostedService<StaleBookingCanceller>();
+
         builder.Services.AddMassTransit(cfg =>
         {
             cfg.AddConsumer<InvoiceCreatedConsumer>();
             cfg.AddConsumer<PaymentSucceededConsumer>();
+            cfg.AddConsumer<WorkerMessageFaultConsumer>();
             cfg.AddEntityFrameworkOutbox<MainDbContext>(outbox =>
             {
                 outbox.UsePostgres();
@@ -22,6 +28,7 @@ public static class MainWorkerExtensions
             cfg.AddConfigureEndpointsCallback((context, _, endpoint) =>
             {
                 endpoint.UseEntityFrameworkOutbox<MainDbContext>(context);
+                endpoint.UseStandardMessageRetry();
             });
 
             cfg.UsingRabbitMq((context, rmq) =>

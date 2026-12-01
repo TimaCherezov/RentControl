@@ -19,7 +19,10 @@ public class InvoiceCreatedConsumer(
 
         if (booking.IsInvoiceCreated)
         {
-            return; 
+            logger.LogDebug(
+                "Бронь {BookingId}: счёт уже выставлен, InvoiceCreated пропущен",
+                message.BookingId);
+            return;
         }
 
         booking.IsInvoiceCreated = true;

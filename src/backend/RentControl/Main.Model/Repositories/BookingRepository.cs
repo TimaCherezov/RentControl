@@ -46,6 +46,50 @@ public class BookingRepository(MainDbContext dbContext) : IBookingRepository
         return new PageList<Booking>(bookings, totalCount, pageNumber, pageSize);
     }
 
+    public Task<List<StaleBookingCandidate>> GetStalePendingCandidatesAsync(
+        DateTimeOffset staleBefore,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        if (take < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(take));
+        }
+
+        return dbContext.Bookings
+            .AsNoTracking()
+            .Where(b =>
+                b.BookingStatus == BookingStatusEnum.Pending
+                && !b.IsInvoiceCreated
+                && b.StatusChangedAt <= staleBefore)
+            .OrderBy(b => b.StatusChangedAt)
+            .ThenBy(b => b.Id)
+            .Take(take)
+            .Select(b => new StaleBookingCandidate(b.Id, b.UserId, b.StatusChangedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryCancelStalePendingAsync(
+        Guid id,
+        DateTimeOffset expectedStatusChangedAt,
+        DateTimeOffset newStatusChangedAt,
+        CancellationToken cancellationToken = default)
+    {
+        var updated = await dbContext.Bookings
+            .Where(b =>
+                b.Id == id
+                && b.BookingStatus == BookingStatusEnum.Pending
+                && !b.IsInvoiceCreated
+                && b.StatusChangedAt == expectedStatusChangedAt)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(b => b.BookingStatus, BookingStatusEnum.Cancelled)
+                    .SetProperty(b => b.StatusChangedAt, newStatusChangedAt),
+                cancellationToken);
+
+        return updated == 1;
+    }
+
     public void Add(Booking booking) => dbContext.Bookings.Add(booking);
 
     public Task<bool> HasOverlappingBookingAsync(
