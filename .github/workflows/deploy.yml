@@ -49,7 +49,6 @@ jobs:
       name: staging
     permissions:
       contents: read
-      packages: read
     env:
       NAMESPACE: rentcontrol
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
@@ -84,21 +83,6 @@ jobs:
           kubectl apply -f k8s/05-config.yaml
           kubectl apply -f k8s/10-postgres.yaml
           kubectl apply -f k8s/15-rabbitmq.yaml
-
-      - name: Создание pull secret для GHCR
-        shell: bash
-        env:
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          kubectl create secret docker-registry ghcr-pull \
-            --namespace "$NAMESPACE" \
-            --docker-server=ghcr.io \
-            --docker-username="$GHCR_USERNAME" \
-            --docker-password="$GHCR_TOKEN" \
-            --dry-run=client -o yaml | kubectl apply -f -
 
       - name: Деплой выбранной версии
         shell: bash

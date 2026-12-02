@@ -26,8 +26,6 @@ spec:
       labels:
         app: main-api
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull
       # контейнер работает без root (USER $APP_UID), том нужен ему
       initContainers:
         - name: fix-uploads-permissions

@@ -13,8 +13,6 @@ spec:
       labels:
         app: payments-api
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: payments-api
           image: rentcontrol/payments-api:local

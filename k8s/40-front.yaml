@@ -13,8 +13,6 @@ spec:
       labels:
         app: front
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: front
           image: rentcontrol/front:local

@@ -13,8 +13,6 @@ spec:
       labels:
         app: realtime-api
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: realtime-api
           image: rentcontrol/realtime-api:local
