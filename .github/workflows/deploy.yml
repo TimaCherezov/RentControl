@@ -1,0 +1,161 @@
+name: Deploy release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy, for example v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Проверка Git-тега релиза
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Ожидается тег формата vX.Y.Z, получено: $RELEASE_TAG"
+            exit 1
+          fi
+
+          git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null || {
+            echo "Git-тег $RELEASE_TAG не найден."
+            exit 1
+          }
+
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: validate
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    environment:
+      name: staging
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NAMESPACE: rentcontrol
+      RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Проверка локального Minikube
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          context=$(kubectl config current-context)
+
+          if [ "$context" != "minikube" ]; then
+            echo "Текущий kubectl context: $context. Нужен minikube."
+            exit 1
+          fi
+
+          minikube status
+          kubectl cluster-info
+          kubectl get nodes
+
+      - name: Применение инфраструктурных манифестов
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl apply -f k8s/00-namespace.yaml
+          kubectl apply -f k8s/05-config.yaml
+          kubectl apply -f k8s/10-postgres.yaml
+          kubectl apply -f k8s/15-rabbitmq.yaml
+
+      - name: Создание pull secret для GHCR
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          kubectl create secret docker-registry ghcr-pull \
+            --namespace "$NAMESPACE" \
+            --docker-server=ghcr.io \
+            --docker-username="$GHCR_USERNAME" \
+            --docker-password="$GHCR_TOKEN" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Деплой выбранной версии
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          repository="${GITHUB_REPOSITORY,,}"
+
+          kubectl apply -f k8s/20-main-api.yaml
+          kubectl apply -f k8s/25-payments-api.yaml
+          kubectl apply -f k8s/30-main-worker.yaml
+          kubectl apply -f k8s/35-realtime-api.yaml
+          kubectl apply -f k8s/40-front.yaml
+
+          kubectl set image deployment/main-api \
+            --namespace "$NAMESPACE" \
+            "main-api=ghcr.io/$repository/main.api:$RELEASE_TAG"
+
+          kubectl set image deployment/payments-api \
+            --namespace "$NAMESPACE" \
+            "payments-api=ghcr.io/$repository/payments.api:$RELEASE_TAG"
+
+          kubectl set image deployment/main-worker \
+            --namespace "$NAMESPACE" \
+            "main-worker=ghcr.io/$repository/main.worker:$RELEASE_TAG"
+
+          kubectl set image deployment/realtime-api \
+            --namespace "$NAMESPACE" \
+            "realtime-api=ghcr.io/$repository/realtime.api:$RELEASE_TAG"
+
+          kubectl set image deployment/front \
+            --namespace "$NAMESPACE" \
+            "front=ghcr.io/$repository/front:$RELEASE_TAG"
+
+      - name: Ожидание rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for deployment in main-api payments-api main-worker realtime-api front; do
+            kubectl rollout status "deployment/$deployment" \
+              --namespace "$NAMESPACE" \
+              --timeout=180s
+          done
+
+          kubectl get deployments,pods,services \
+            --namespace "$NAMESPACE"
+
+      - name: Check frontend via port-forward
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl port-forward --namespace "$NAMESPACE" service/front 18083:80 \
+            > /tmp/front-port-forward.log 2>&1 &
+          port_forward_pid=$!
+          trap 'kill "$port_forward_pid" 2>/dev/null || true' EXIT
+
+          curl --fail --show-error --retry 10 --retry-connrefused --retry-delay 3 \
+            http://127.0.0.1:18083/

@@ -13,12 +13,14 @@ spec:
       labels:
         app: realtime-api
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: realtime-api
           image: rentcontrol/realtime-api:local
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8080
+            - containerPort: 80
               name: http
           envFrom:
             - configMapRef:

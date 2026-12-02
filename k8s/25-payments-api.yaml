@@ -13,12 +13,14 @@ spec:
       labels:
         app: payments-api
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: payments-api
           image: rentcontrol/payments-api:local
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8080
+            - containerPort: 80
               name: http
           envFrom:
             - configMapRef:

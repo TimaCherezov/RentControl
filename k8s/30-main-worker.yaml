@@ -13,6 +13,8 @@ spec:
       labels:
         app: main-worker
     spec:
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: main-worker
           image: rentcontrol/main-worker:local

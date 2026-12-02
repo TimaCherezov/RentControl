@@ -6,6 +6,8 @@ using RentControl.ServiceDefaults;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddRabbitMqHealthCheck();
+
 builder.Services.AddJwtAuthorizationFromJwks(builder.Configuration);
 builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
