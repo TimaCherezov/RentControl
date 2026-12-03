@@ -104,7 +104,6 @@ public class LoggingTests
         await middleware.InvokeAsync(httpContext);
 
         Assert.Equal("incoming-corr-123", observedInside);
-        Assert.Equal("incoming-corr-123", httpContext.TraceIdentifier);
         Assert.Equal(
             "incoming-corr-123",
             httpContext.Response.Headers[CorrelationConstants.HeaderName].ToString()
@@ -123,7 +122,6 @@ public class LoggingTests
 
         var responseHeader = httpContext.Response.Headers[CorrelationConstants.HeaderName].ToString();
         Assert.False(string.IsNullOrWhiteSpace(responseHeader));
-        Assert.Equal(responseHeader, httpContext.TraceIdentifier);
     }
 
     [Fact]

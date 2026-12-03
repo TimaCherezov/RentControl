@@ -10,7 +10,6 @@ public sealed class CorrelationIdMiddleware(
     public async Task InvokeAsync(HttpContext context)
     {
         var correlationId = ResolveCorrelationId(context);
-        context.TraceIdentifier = correlationId;
         context.Response.Headers[CorrelationConstants.HeaderName] = correlationId;
 
         using (correlationIdAccessor.BeginScope(correlationId))
