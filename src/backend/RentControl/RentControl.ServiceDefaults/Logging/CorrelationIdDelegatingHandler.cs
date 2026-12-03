@@ -1,6 +1,6 @@
 namespace RentControl.ServiceDefaults.Logging;
 
-public sealed class CorrelationIdDelegatingHandler(ICorrelationIdAccessor correlationIdAccessor)
+public sealed class CorrelationIdDelegatingHandler(ICorrelationContext correlationContext)
     : DelegatingHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(
@@ -8,7 +8,7 @@ public sealed class CorrelationIdDelegatingHandler(ICorrelationIdAccessor correl
         CancellationToken cancellationToken
     )
     {
-        var correlationId = correlationIdAccessor.CorrelationId;
+        var correlationId = correlationContext.CorrelationId;
         if (
             !string.IsNullOrWhiteSpace(correlationId)
             && !request.Headers.Contains(CorrelationConstants.HeaderName)

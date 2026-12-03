@@ -29,16 +29,16 @@ public class LoggingTests
         where T : class, PipeContext
     {
         public string? CapturedCorrelationId { get; private set; }
-        private readonly ICorrelationIdAccessor? _accessor;
+        private readonly ICorrelationContext? _correlationContext;
 
-        public CapturingPipe(ICorrelationIdAccessor? accessor = null)
+        public CapturingPipe(ICorrelationContext? correlationContext = null)
         {
-            _accessor = accessor;
+            _correlationContext = correlationContext;
         }
 
         public Task Send(T context)
         {
-            CapturedCorrelationId = _accessor?.CorrelationId;
+            CapturedCorrelationId = _correlationContext?.CorrelationId;
             return Task.CompletedTask;
         }
 
@@ -46,9 +46,9 @@ public class LoggingTests
     }
 
     [Fact]
-    public async Task AsyncLocalCorrelationIdAccessor_RestoresScopeAndIsolatesAsyncFlows()
+    public async Task AsyncLocalCorrelationContext_RestoresScopeAndIsolatesAsyncFlows()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         Assert.Null(accessor.CorrelationId);
 
         using (accessor.BeginScope("outer-id"))
@@ -86,7 +86,7 @@ public class LoggingTests
     [Fact]
     public async Task CorrelationIdMiddleware_UsesIncomingHeader_AndSetsScopeAndResponseHeader()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         string? observedInside = null;
 
         var middleware = new CorrelationIdMiddleware(
@@ -114,7 +114,7 @@ public class LoggingTests
     [Fact]
     public async Task CorrelationIdMiddleware_GeneratesNewId_WhenHeaderMissing()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         var middleware = new CorrelationIdMiddleware(_ => Task.CompletedTask, accessor);
         var httpContext = new DefaultHttpContext();
 
@@ -127,7 +127,7 @@ public class LoggingTests
     [Fact]
     public async Task CorrelationIdDelegatingHandler_PropagatesCorrelationIdWhenPresent()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         string? sentHeader = null;
 
         var handler = new CorrelationIdDelegatingHandler(accessor)
@@ -165,7 +165,7 @@ public class LoggingTests
     [Fact]
     public async Task MassTransitFilters_PropagateAndRestoreCorrelationId()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         var propagator = new CorrelationHeaderPropagator(accessor);
 
         var sendHeaders = new TestSendHeaders();
@@ -203,7 +203,7 @@ public class LoggingTests
     [Fact]
     public void SerilogConfiguration_EnrichesServiceSpanAndCorrelationIdInJson()
     {
-        var accessor = new AsyncLocalCorrelationIdAccessor();
+        var accessor = new AsyncLocalCorrelationContext();
         using var sw = new StringWriter();
 
         using var logger = new LoggerConfiguration()

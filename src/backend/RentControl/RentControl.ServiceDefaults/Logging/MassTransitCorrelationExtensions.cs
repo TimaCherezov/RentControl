@@ -9,12 +9,12 @@ public interface IMessageHeaderPropagator
     string? ReadCorrelationId(Headers headers, Guid? fallbackCorrelationId = null);
 }
 
-public sealed class CorrelationHeaderPropagator(ICorrelationIdAccessor correlationIdAccessor)
+public sealed class CorrelationHeaderPropagator(ICorrelationContext correlationContext)
     : IMessageHeaderPropagator
 {
     public void WriteHeaders(SendHeaders headers)
     {
-        var correlationId = correlationIdAccessor.CorrelationId;
+        var correlationId = correlationContext.CorrelationId;
         if (string.IsNullOrWhiteSpace(correlationId))
             return;
 
@@ -63,7 +63,7 @@ public sealed class CorrelationSendFilter<T>(IMessageHeaderPropagator headerProp
 
 public sealed class CorrelationConsumeFilter<T>(
     IMessageHeaderPropagator headerPropagator,
-    ICorrelationIdAccessor correlationIdAccessor
+    ICorrelationContext correlationContext
 ) : IFilter<ConsumeContext<T>>
     where T : class
 {
@@ -73,7 +73,7 @@ public sealed class CorrelationConsumeFilter<T>(
             headerPropagator.ReadCorrelationId(context.Headers, context.CorrelationId)
             ?? Guid.NewGuid().ToString("N");
 
-        using (correlationIdAccessor.BeginScope(correlationId))
+        using (correlationContext.BeginScope(correlationId))
         {
             await next.Send(context);
         }

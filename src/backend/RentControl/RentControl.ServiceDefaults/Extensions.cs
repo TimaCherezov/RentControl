@@ -27,7 +27,7 @@ public static class Extensions
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.Services.AddSingleton<ICorrelationIdAccessor, AsyncLocalCorrelationIdAccessor>();
+        builder.Services.AddSingleton<ICorrelationContext, AsyncLocalCorrelationContext>();
         builder.Services.AddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
         builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 

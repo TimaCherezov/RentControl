@@ -4,7 +4,7 @@ namespace RentControl.ServiceDefaults.Logging;
 
 public sealed class CorrelationIdMiddleware(
     RequestDelegate next,
-    ICorrelationIdAccessor correlationIdAccessor
+    ICorrelationContext correlationContext
 )
 {
     public async Task InvokeAsync(HttpContext context)
@@ -12,7 +12,7 @@ public sealed class CorrelationIdMiddleware(
         var correlationId = ResolveCorrelationId(context);
         context.Response.Headers[CorrelationConstants.HeaderName] = correlationId;
 
-        using (correlationIdAccessor.BeginScope(correlationId))
+        using (correlationContext.BeginScope(correlationId))
         {
             await next(context);
         }

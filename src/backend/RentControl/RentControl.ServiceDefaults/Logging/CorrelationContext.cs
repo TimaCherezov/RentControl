@@ -2,14 +2,14 @@ using Serilog.Context;
 
 namespace RentControl.ServiceDefaults.Logging;
 
-public interface ICorrelationIdAccessor
+public interface ICorrelationContext
 {
     string? CorrelationId { get; }
 
     IDisposable BeginScope(string correlationId);
 }
 
-public sealed class AsyncLocalCorrelationIdAccessor : ICorrelationIdAccessor
+public sealed class AsyncLocalCorrelationContext : ICorrelationContext
 {
     private static readonly AsyncLocal<string?> CurrentCorrelationId = new();
 
