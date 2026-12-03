@@ -65,7 +65,6 @@ public static class Extensions
             (_, loggerConfiguration) =>
             {
                 loggerConfiguration
-                    .ReadFrom.Configuration(builder.Configuration)
                     .MinimumLevel.Information()
                     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
@@ -75,6 +74,7 @@ public static class Extensions
                     )
                     .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
                     .MinimumLevel.Override("MassTransit", LogEventLevel.Information)
+                    .ReadFrom.Configuration(builder.Configuration)
                     .Enrich.FromLogContext()
                     .Enrich.WithProperty(
                         CorrelationConstants.ServicePropertyName,
