@@ -14,6 +14,8 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddPostgresHealthCheck("paymentsdb");
+builder.AddRabbitMqHealthCheck();
 
 builder.Services.AddJwtAuthorizationFromJwks(builder.Configuration);
 

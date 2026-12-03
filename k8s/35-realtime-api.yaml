@@ -17,8 +17,12 @@ spec:
         - name: realtime-api
           image: rentcontrol/realtime-api:local
           imagePullPolicy: IfNotPresent
+          securityContext:
+            capabilities:
+              add:
+                - NET_BIND_SERVICE
           ports:
-            - containerPort: 8080
+            - containerPort: 80
               name: http
           env:
             - name: OTEL_SERVICE_NAME

@@ -55,6 +55,8 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddPostgresHealthCheck("maindb");
+builder.AddRabbitMqHealthCheck();
 
 builder.AddMainDatabase("maindb");
 
