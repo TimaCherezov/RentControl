@@ -11,6 +11,7 @@ using OpenTelemetry.Trace;
 using RentControl.ServiceDefaults.Logging;
 using Serilog;
 using Serilog.Events;
+using Serilog.Formatting.Json;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -79,7 +80,7 @@ public static class Extensions
                     .Enrich.With(new ServiceNameEnricher(builder.Environment.ApplicationName))
                     .Enrich.With<TraceIdEnricher>()
                     .Enrich.With(new CorrelationIdEnricher(correlationIdAccessor))
-                    .WriteTo.Console(new FlatJsonLogFormatter());
+                    .WriteTo.Console(new JsonFormatter(renderMessage: true));
             },
             writeToProviders: true
         );

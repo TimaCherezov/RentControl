@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Moq;
 using RentControl.ServiceDefaults.Logging;
 using Serilog.Events;
+using Serilog.Formatting.Json;
 using Serilog.Parsing;
 
 namespace RentControl.UnitTests.ServiceDefaultsTests;
@@ -201,7 +202,7 @@ public class LoggingTests
     }
 
     [Fact]
-    public void EnrichersAndFlatJsonFormatter_ProduceExpectedFlatJson()
+    public void EnrichersAndJsonFormatter_ProduceExpectedJson()
     {
         var accessor = new AsyncLocalCorrelationIdAccessor();
         using var _ = accessor.BeginScope("corr-json-1");
@@ -225,7 +226,7 @@ public class LoggingTests
         new TraceIdEnricher().Enrich(logEvent, factory);
         new CorrelationIdEnricher(accessor).Enrich(logEvent, factory);
 
-        var formatter = new FlatJsonLogFormatter();
+        var formatter = new JsonFormatter(renderMessage: true);
         using var sw = new StringWriter();
         formatter.Format(logEvent, sw);
 
@@ -234,14 +235,15 @@ public class LoggingTests
 
         using var doc = JsonDocument.Parse(line);
         var root = doc.RootElement;
+        var props = root.GetProperty("Properties");
 
-        Assert.Equal("Information", root.GetProperty("level").GetString());
-        Assert.Equal("Main.Api", root.GetProperty("service").GetString());
-        Assert.Equal(activity.TraceId.ToString(), root.GetProperty("traceId").GetString());
-        Assert.Equal("corr-json-1", root.GetProperty("correlationId").GetString());
-        Assert.Equal("Booking 42 confirmed", root.GetProperty("message").GetString());
-        Assert.Contains("InvalidOperationException", root.GetProperty("exception").GetString());
-        Assert.Equal(42, root.GetProperty("BookingId").GetInt32());
+        Assert.Equal("Information", root.GetProperty("Level").GetString());
+        Assert.Equal("Booking 42 confirmed", root.GetProperty("RenderedMessage").GetString());
+        Assert.Contains("InvalidOperationException", root.GetProperty("Exception").GetString());
+        Assert.Equal("Main.Api", props.GetProperty("service").GetString());
+        Assert.Equal(activity.TraceId.ToString(), props.GetProperty("traceId").GetString());
+        Assert.Equal("corr-json-1", props.GetProperty("correlationId").GetString());
+        Assert.Equal(42, props.GetProperty("BookingId").GetInt32());
     }
     private sealed class LogEventPropertyFactoryStub : Serilog.Core.ILogEventPropertyFactory
     {
