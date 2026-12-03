@@ -10,6 +10,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using RentControl.ServiceDefaults.Logging;
 using Serilog;
+using Serilog.Enrichers.Span;
 using Serilog.Events;
 using Serilog.Formatting.Json;
 
@@ -60,11 +61,8 @@ public static class Extensions
         where TBuilder : IHostApplicationBuilder
     {
         builder.Services.AddSerilog(
-            (services, loggerConfiguration) =>
+            (_, loggerConfiguration) =>
             {
-                var correlationIdAccessor =
-                    services.GetRequiredService<ICorrelationIdAccessor>();
-
                 loggerConfiguration
                     .ReadFrom.Configuration(builder.Configuration)
                     .MinimumLevel.Information()
@@ -77,9 +75,11 @@ public static class Extensions
                     .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
                     .MinimumLevel.Override("MassTransit", LogEventLevel.Information)
                     .Enrich.FromLogContext()
-                    .Enrich.With(new ServiceNameEnricher(builder.Environment.ApplicationName))
-                    .Enrich.With<TraceIdEnricher>()
-                    .Enrich.With(new CorrelationIdEnricher(correlationIdAccessor))
+                    .Enrich.WithProperty(
+                        CorrelationConstants.ServicePropertyName,
+                        builder.Environment.ApplicationName
+                    )
+                    .Enrich.WithSpan()
                     .WriteTo.Console(new JsonFormatter(renderMessage: true));
             },
             writeToProviders: true

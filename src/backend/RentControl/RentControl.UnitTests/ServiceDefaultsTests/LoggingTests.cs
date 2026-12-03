@@ -5,9 +5,10 @@ using MassTransit;
 using Microsoft.AspNetCore.Http;
 using Moq;
 using RentControl.ServiceDefaults.Logging;
+using Serilog;
+using Serilog.Enrichers.Span;
 using Serilog.Events;
 using Serilog.Formatting.Json;
-using Serilog.Parsing;
 
 namespace RentControl.UnitTests.ServiceDefaultsTests;
 
@@ -202,33 +203,26 @@ public class LoggingTests
     }
 
     [Fact]
-    public void EnrichersAndJsonFormatter_ProduceExpectedJson()
+    public void SerilogConfiguration_EnrichesServiceSpanAndCorrelationIdInJson()
     {
         var accessor = new AsyncLocalCorrelationIdAccessor();
-        using var _ = accessor.BeginScope("corr-json-1");
+        using var sw = new StringWriter();
+
+        using var logger = new LoggerConfiguration()
+            .Enrich.FromLogContext()
+            .Enrich.WithProperty(CorrelationConstants.ServicePropertyName, "Main.Api")
+            .Enrich.WithSpan()
+            .WriteTo.Sink(new TextWriterSink(sw, new JsonFormatter(renderMessage: true)))
+            .CreateLogger();
 
         using var activity = new Activity("test-op");
         activity.SetIdFormat(ActivityIdFormat.W3C);
         activity.Start();
 
-        var parser = new MessageTemplateParser();
-        var template = parser.Parse("Booking {BookingId} confirmed");
-        var logEvent = new LogEvent(
-            DateTimeOffset.Parse("2026-12-03T10:00:00Z"),
-            LogEventLevel.Information,
-            new InvalidOperationException("boom"),
-            template,
-            [new LogEventProperty("BookingId", new ScalarValue(42))]
-        );
-
-        var factory = new LogEventPropertyFactoryStub();
-        new ServiceNameEnricher("Main.Api").Enrich(logEvent, factory);
-        new TraceIdEnricher().Enrich(logEvent, factory);
-        new CorrelationIdEnricher(accessor).Enrich(logEvent, factory);
-
-        var formatter = new JsonFormatter(renderMessage: true);
-        using var sw = new StringWriter();
-        formatter.Format(logEvent, sw);
+        using (accessor.BeginScope("corr-json-1"))
+        {
+            logger.Information("Booking {BookingId} confirmed", 42);
+        }
 
         var line = sw.ToString().TrimEnd();
         Assert.DoesNotContain('\n', line);
@@ -239,19 +233,16 @@ public class LoggingTests
 
         Assert.Equal("Information", root.GetProperty("Level").GetString());
         Assert.Equal("Booking 42 confirmed", root.GetProperty("RenderedMessage").GetString());
-        Assert.Contains("InvalidOperationException", root.GetProperty("Exception").GetString());
         Assert.Equal("Main.Api", props.GetProperty("service").GetString());
-        Assert.Equal(activity.TraceId.ToString(), props.GetProperty("traceId").GetString());
+        Assert.Equal(activity.TraceId.ToString(), props.GetProperty("TraceId").GetString());
         Assert.Equal("corr-json-1", props.GetProperty("correlationId").GetString());
         Assert.Equal(42, props.GetProperty("BookingId").GetInt32());
     }
-    private sealed class LogEventPropertyFactoryStub : Serilog.Core.ILogEventPropertyFactory
+
+    private sealed class TextWriterSink(TextWriter writer, Serilog.Formatting.ITextFormatter formatter)
+        : Serilog.Core.ILogEventSink
     {
-        public LogEventProperty CreateProperty(
-            string name,
-            object? value,
-            bool destructureObjects = false
-        ) => new(name, new ScalarValue(value));
+        public void Emit(LogEvent logEvent) => formatter.Format(logEvent, writer);
     }
 
     private sealed class TestSendHeaders : SendHeaders
