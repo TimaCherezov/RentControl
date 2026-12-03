@@ -17,6 +17,9 @@ spec:
         - name: main-worker
           image: rentcontrol/main-worker:local
           imagePullPolicy: IfNotPresent
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "Main.Worker"
           envFrom:
             - configMapRef:
                 name: app-config

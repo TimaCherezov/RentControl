@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,9 @@ using Microsoft.Extensions.ServiceDiscovery;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using RentControl.ServiceDefaults.Logging;
+using Serilog;
+using Serilog.Events;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -20,7 +24,12 @@ public static class Extensions
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
+        builder.Services.AddSingleton<ICorrelationIdAccessor, AsyncLocalCorrelationIdAccessor>();
+        builder.Services.AddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
+        builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+
         builder.ConfigureOpenTelemetry();
+        builder.ConfigureSerilog();
 
         builder.AddDefaultHealthChecks();
 
@@ -33,6 +42,8 @@ public static class Extensions
 
             // Turn on service discovery by default
             http.AddServiceDiscovery();
+
+            http.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
         });
 
         // Uncomment the following to restrict the allowed schemes for service discovery.
@@ -40,6 +51,38 @@ public static class Extensions
         // {
         //     options.AllowedSchemes = ["https"];
         // });
+
+        return builder;
+    }
+
+    public static TBuilder ConfigureSerilog<TBuilder>(this TBuilder builder)
+        where TBuilder : IHostApplicationBuilder
+    {
+        builder.Services.AddSerilog(
+            (services, loggerConfiguration) =>
+            {
+                var correlationIdAccessor =
+                    services.GetRequiredService<ICorrelationIdAccessor>();
+
+                loggerConfiguration
+                    .ReadFrom.Configuration(builder.Configuration)
+                    .MinimumLevel.Information()
+                    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+                    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+                    .MinimumLevel.Override(
+                        "Microsoft.EntityFrameworkCore.Database.Command",
+                        LogEventLevel.Warning
+                    )
+                    .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
+                    .MinimumLevel.Override("MassTransit", LogEventLevel.Information)
+                    .Enrich.FromLogContext()
+                    .Enrich.With(new ServiceNameEnricher(builder.Environment.ApplicationName))
+                    .Enrich.With<TraceIdEnricher>()
+                    .Enrich.With(new CorrelationIdEnricher(correlationIdAccessor))
+                    .WriteTo.Console(new FlatJsonLogFormatter());
+            },
+            writeToProviders: true
+        );
 
         return builder;
     }
@@ -104,6 +147,32 @@ public static class Extensions
             .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
 
         return builder;
+    }
+
+    public static WebApplication UseServiceDefaultsLogging(this WebApplication app)
+    {
+        app.UseMiddleware<CorrelationIdMiddleware>();
+        app.UseSerilogRequestLogging(options =>
+        {
+            options.GetLevel = (httpContext, _, ex) =>
+            {
+                if (ex is not null || httpContext.Response.StatusCode >= 500)
+                    return LogEventLevel.Error;
+
+                var path = httpContext.Request.Path;
+                if (
+                    path.StartsWithSegments(HealthEndpointPath)
+                    || path.StartsWithSegments(AlivenessEndpointPath)
+                )
+                {
+                    return LogEventLevel.Verbose;
+                }
+
+                return LogEventLevel.Information;
+            };
+        });
+
+        return app;
     }
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)

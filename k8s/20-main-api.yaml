@@ -41,6 +41,9 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "Main.Api"
           envFrom:
             - configMapRef:
                 name: app-config

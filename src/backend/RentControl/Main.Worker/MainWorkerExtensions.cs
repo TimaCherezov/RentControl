@@ -2,6 +2,7 @@ using Main.Model;
 using Main.Worker.Consumers;
 using MassTransit;
 using RentControl.ServiceDefaults;
+using RentControl.ServiceDefaults.Logging;
 
 namespace Main.Worker;
 
@@ -34,6 +35,7 @@ public static class MainWorkerExtensions
             cfg.UsingRabbitMq((context, rmq) =>
             {
                 rmq.Host(builder.Configuration.GetConnectionString("rabbitmq"));
+                rmq.UseCorrelationId(context);
                 rmq.ConfigureEndpoints(context);
             });
         });
