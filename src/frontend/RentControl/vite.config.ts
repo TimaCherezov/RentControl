@@ -16,6 +16,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      "/hubs": {
+        target: process.env.VITE_REALTIME_API_TARGET ?? "https://localhost:7277",
+        changeOrigin: true,
+        secure: false,
+        ws: true,
+      },
       "/api": {
         target:
           process.env["services__main-api__https__0"] ||
