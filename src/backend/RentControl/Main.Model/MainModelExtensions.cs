@@ -8,20 +8,24 @@ namespace Main.Model;
 
 public static class MainModelExtensions
 {
-    public static IHostApplicationBuilder AddMainDatabase(
-        this IHostApplicationBuilder builder,
-        string connectionName = "maindb",
-        bool disableRetry = false)
-    {
-        builder.AddNpgsqlDbContext<MainDbContext>(connectionName,
-            configureSettings: settings => settings.DisableRetry = disableRetry,
-            configureDbContextOptions: opt => opt.UseQueryLocks());
-        builder.Services.AddDbContextFactory<MainDbContext>();
+	public static IHostApplicationBuilder AddMainDatabase(
+		this IHostApplicationBuilder builder,
+		string connectionName = "maindb",
+		bool disableRetry = false)
+	{
+		builder.AddNpgsqlDbContext<MainDbContext>(connectionName,
+			configureSettings: settings =>
+			{
+				settings.DisableRetry = disableRetry;
+				settings.DisableTracing = true;
+			},
+			configureDbContextOptions: opt => opt.UseQueryLocks());
+		builder.Services.AddDbContextFactory<MainDbContext>();
 
-        builder.Services.AddSingleton<IUnitOfWorkFactory<IMainUnitOfWork>, MainUnitOfWorkFactory>();
+		builder.Services.AddSingleton<IUnitOfWorkFactory<IMainUnitOfWork>, MainUnitOfWorkFactory>();
 
-        builder.Services.AddScoped<IMainUnitOfWork, MainUnitOfWork>();
+		builder.Services.AddScoped<IMainUnitOfWork, MainUnitOfWork>();
 
-        return builder;
-    }
+		return builder;
+	}
 }
