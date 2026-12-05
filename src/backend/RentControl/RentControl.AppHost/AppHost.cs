@@ -33,6 +33,8 @@ var rabbitmq = builder.AddRabbitMQ("rabbitmq")
 
 IResourceBuilder<ProjectResource>? mainApi = null;
 IResourceBuilder<ProjectResource>? paymentsApi = null;
+IResourceBuilder<ProjectResource>? realtimeApi = null;
+IResourceBuilder<ProjectResource>? mainWorker = null;
 
 if (IsEnabled(ServiceNames.MainApi) || IsEnabled(ServiceNames.MainWorker))
 {
@@ -42,12 +44,13 @@ if (IsEnabled(ServiceNames.MainApi) || IsEnabled(ServiceNames.MainWorker))
     {
         mainApi = builder.AddProject<Projects.Main_Api>(ServiceNames.MainApi)
             .WithReference(mainDb).WaitFor(mainDb)
-            .WithReference(rabbitmq).WaitFor(rabbitmq);
+            .WithReference(rabbitmq).WaitFor(rabbitmq)
+            .WithEnvironment("RabbitMq__ManagementUrl", rabbitmq.GetEndpoint("management"));
     }
 
     if (IsEnabled(ServiceNames.MainWorker))
     {
-        builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
+        mainWorker = builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
             .WithReference(mainDb).WaitFor(mainDb)
             .WithReference(rabbitmq).WaitFor(rabbitmq);
     }
@@ -71,7 +74,7 @@ if (IsEnabled(ServiceNames.PaymentsApi))
 
 if (IsEnabled(ServiceNames.RealtimeApi))
 {
-    var realtimeApi = builder.AddProject<Projects.Realtime_Api>(ServiceNames.RealtimeApi)
+    realtimeApi = builder.AddProject<Projects.Realtime_Api>(ServiceNames.RealtimeApi)
         .WithReference(rabbitmq).WaitFor(rabbitmq);
 
     if (mainApi is not null)

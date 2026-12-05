@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: rentcontrol
+    static_configs:
+      - targets:
+          - 'localhost:5211'   # main-api
+          - 'localhost:5234'   # payments-api
+          - 'localhost:5097'   # realtime-api
+          - 'localhost:5212'   # main-worker
