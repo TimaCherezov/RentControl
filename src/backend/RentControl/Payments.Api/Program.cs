@@ -7,6 +7,7 @@ using Payments.Api.Features.Invoices.FakePay;
 using Payments.Api.Features.Invoices.Pay;
 using Payments.Model;
 using RentControl.ServiceDefaults;
+using RentControl.ServiceDefaults.Logging;
 using RentControl.ServiceDefaults.Exceptions;
 using Scalar.AspNetCore;
 
@@ -49,6 +50,7 @@ builder.Services.AddMassTransit(cfg =>
     cfg.UsingRabbitMq((context, rmq) =>
     {
         rmq.Host(builder.Configuration.GetConnectionString("rabbitmq"));
+        rmq.UseCorrelationId(context);
         rmq.ConfigureEndpoints(context);
     });
 });
@@ -74,6 +76,8 @@ builder.Services.AddApiExceptionHandler(exceptions =>
 });
 
 var app = builder.Build();
+
+app.UseServiceDefaultsLogging();
 
 app.MapDefaultEndpoints();
 
