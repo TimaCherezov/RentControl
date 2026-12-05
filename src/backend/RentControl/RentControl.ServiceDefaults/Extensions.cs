@@ -242,8 +242,11 @@ public static class Extensions
         var connectionString = builder.Configuration.GetConnectionString(connectionName)
             ?? throw new InvalidOperationException($"Not found connectionString '{connectionName}'");
     
-        var mgmtUrl = builder.Configuration["RabbitMq:ManagementUrl"]
-            ?? throw new InvalidOperationException("RabbitMq:ManagementUrl is required");
+        var mgmtUrl = builder.Configuration["RabbitMq:ManagementUrl"];
+
+        // Poller опционален: без management URL (напр. интеграционные тесты) просто не включаем.
+        if (string.IsNullOrWhiteSpace(mgmtUrl) || string.IsNullOrWhiteSpace(connectionString))
+            return builder;
 
         builder.Services.AddHostedService(sp => new RabbitMqQueueMetricsBackgroundService(connectionString, mgmtUrl, sp.GetRequiredService<ILogger<RabbitMqQueueMetricsBackgroundService>>()));
 
