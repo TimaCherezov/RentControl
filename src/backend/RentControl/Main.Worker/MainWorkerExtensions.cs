@@ -10,6 +10,7 @@ public static class MainWorkerExtensions
 {
     public static IHostApplicationBuilder AddMainWorkerBus(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddCorrelationContext();
         builder.Services.AddScoped<IWorkerTaskStateStore, WorkerTaskStateStore>();
         builder.Services.AddScoped<StaleBookingProcessor>();
         builder.Services.AddHostedService<StaleBookingCanceller>();

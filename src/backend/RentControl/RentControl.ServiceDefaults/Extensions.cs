@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -27,11 +28,18 @@ public static class Extensions
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
 
+    public static IServiceCollection AddCorrelationContext(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ICorrelationContext, AsyncLocalCorrelationContext>();
+        services.TryAddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
+        services.TryAddTransient<CorrelationIdDelegatingHandler>();
+
+        return services;
+    }
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.Services.AddSingleton<ICorrelationContext, AsyncLocalCorrelationContext>();
-        builder.Services.AddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
-        builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+        builder.Services.AddCorrelationContext();
 
         builder.Logging.ClearProviders();
         builder.ConfigureOpenTelemetry();
