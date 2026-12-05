@@ -1,15 +1,23 @@
+using MassTransit.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using RentControl.ServiceDefaults.Logging;
 using RabbitMQ.Client;
 using RentControl.ServiceDefaults;
+using Serilog;
+using Serilog.Enrichers.Span;
+using Serilog.Events;
+using Serilog.Formatting.Json;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -21,9 +29,22 @@ public static class Extensions
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
 
+    public static IServiceCollection AddCorrelationContext(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ICorrelationContext, AsyncLocalCorrelationContext>();
+        services.TryAddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
+        services.TryAddTransient<CorrelationIdDelegatingHandler>();
+
+        return services;
+    }
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
+        builder.Services.AddCorrelationContext();
+
+        builder.Logging.ClearProviders();
         builder.ConfigureOpenTelemetry();
+        builder.ConfigureSerilog();
 
         builder.AddDefaultHealthChecks();
 
@@ -36,6 +57,8 @@ public static class Extensions
 
             // Turn on service discovery by default
             http.AddServiceDiscovery();
+
+            http.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
         });
 
         // Uncomment the following to restrict the allowed schemes for service discovery.
@@ -43,6 +66,38 @@ public static class Extensions
         // {
         //     options.AllowedSchemes = ["https"];
         // });
+
+        return builder;
+    }
+
+    public static TBuilder ConfigureSerilog<TBuilder>(this TBuilder builder)
+        where TBuilder : IHostApplicationBuilder
+    {
+        builder.Services.AddSerilog(
+            (_, loggerConfiguration) =>
+            {
+                loggerConfiguration
+                    .MinimumLevel.Information()
+                    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+                    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+                    .MinimumLevel.Override(
+                        "Microsoft.EntityFrameworkCore.Database.Command",
+                        LogEventLevel.Warning
+                    )
+                    .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
+                    .MinimumLevel.Override("Polly", LogEventLevel.Warning)
+                    .MinimumLevel.Override("MassTransit", LogEventLevel.Information)
+                    .ReadFrom.Configuration(builder.Configuration)
+                    .Enrich.FromLogContext()
+                    .Enrich.WithProperty(
+                        CorrelationConstants.ServicePropertyName,
+                        builder.Environment.ApplicationName
+                    )
+                    .Enrich.WithSpan()
+                    .WriteTo.Console(new JsonFormatter(renderMessage: true));
+            },
+            writeToProviders: true
+        );
 
         return builder;
     }
@@ -70,6 +125,7 @@ public static class Extensions
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
+                    .AddSource(DiagnosticHeaders.DefaultListenerName)
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
                         tracing.Filter = context =>
@@ -112,6 +168,32 @@ public static class Extensions
             .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
 
         return builder;
+    }
+
+    public static WebApplication UseServiceDefaultsLogging(this WebApplication app)
+    {
+        app.UseMiddleware<CorrelationIdMiddleware>();
+        app.UseSerilogRequestLogging(options =>
+        {
+            options.GetLevel = (httpContext, _, ex) =>
+            {
+                if (ex is not null || httpContext.Response.StatusCode >= 500)
+                    return LogEventLevel.Error;
+
+                var path = httpContext.Request.Path;
+                if (
+                    path.StartsWithSegments(HealthEndpointPath)
+                    || path.StartsWithSegments(AlivenessEndpointPath)
+                )
+                {
+                    return LogEventLevel.Verbose;
+                }
+
+                return LogEventLevel.Information;
+            };
+        });
+
+        return app;
     }
 
     public static TBuilder AddPostgresHealthCheck<TBuilder>(

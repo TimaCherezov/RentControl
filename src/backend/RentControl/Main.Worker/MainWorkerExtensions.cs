@@ -2,6 +2,7 @@ using Main.Model;
 using Main.Worker.Consumers;
 using MassTransit;
 using RentControl.ServiceDefaults;
+using RentControl.ServiceDefaults.Logging;
 
 namespace Main.Worker;
 
@@ -9,6 +10,7 @@ public static class MainWorkerExtensions
 {
     public static IHostApplicationBuilder AddMainWorkerBus(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddCorrelationContext();
         builder.Services.AddScoped<IWorkerTaskStateStore, WorkerTaskStateStore>();
         builder.Services.AddScoped<StaleBookingProcessor>();
         builder.Services.AddHostedService<StaleBookingCanceller>();
@@ -34,6 +36,7 @@ public static class MainWorkerExtensions
             cfg.UsingRabbitMq((context, rmq) =>
             {
                 rmq.Host(builder.Configuration.GetConnectionString("rabbitmq"));
+                rmq.UseCorrelationId(context);
                 rmq.ConfigureEndpoints(context);
             });
         });
