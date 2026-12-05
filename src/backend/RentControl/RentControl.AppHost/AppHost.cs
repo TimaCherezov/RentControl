@@ -37,11 +37,11 @@ IResourceBuilder<ContainerResource>? jaeger = null;
 if (IsEnabled(ServiceNames.Jaeger))
 {
     // Jaeger принимает traces по OTLP/gRPC и предоставляет UI для их просмотра
-    jaeger = builder.AddContainer("jaeger", "jaegertracing/all-in-one", "1.76.0")
+    jaeger = builder.AddContainer("jaeger", "jaegertracing/jaeger", "2.23.0")
         .WithHttpEndpoint(targetPort: 16686, name: "ui")
+        .WithHttpEndpoint(targetPort: 13133, name: "health")
         .WithEndpoint(targetPort: 4317, name: Constants.JaegerOtlpGrpcEndpointName, scheme: "http")
-        .WithEnvironment("COLLECTOR_OTLP_ENABLED", "true")
-        .WithHttpHealthCheck("/api/services", endpointName: "ui");
+        .WithHttpHealthCheck("/status", endpointName: "health");
 }
 
 IResourceBuilder<ProjectResource>? mainApi = null;
