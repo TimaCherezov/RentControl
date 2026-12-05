@@ -9,6 +9,7 @@ using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using RabbitMQ.Client;
+using RentControl.ServiceDefaults;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -59,8 +60,13 @@ public static class Extensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    .AddMeter(AppMetrics.Meter.Name);
+
+                if (builder is WebApplicationBuilder)
+                    metrics.AddPrometheusExporter();
             })
+
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
@@ -146,6 +152,22 @@ public static class Extensions
         return builder;
     }
 
+    public static TBuilder AddRabbitMqQueueMetrics<TBuilder>(
+        this TBuilder builder,
+        string connectionName = "rabbitmq")
+        where TBuilder : IHostApplicationBuilder 
+    {
+        var connectionString = builder.Configuration.GetConnectionString(connectionName)
+            ?? throw new InvalidOperationException($"Not found connectionString '{connectionName}'");
+    
+        var mgmtUrl = builder.Configuration["RabbitMq:ManagementUrl"]
+            ?? throw new InvalidOperationException("RabbitMq:ManagementUrl is required");
+
+        builder.Services.AddHostedService(sp => new RabbitMqQueueMetricsBackgroundService(connectionString, mgmtUrl, sp.GetRequiredService<ILogger<RabbitMqQueueMetricsBackgroundService>>()));
+
+        return builder;
+    }
+
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         app.MapHealthChecks(HealthEndpointPath, new HealthCheckOptions
@@ -157,6 +179,8 @@ public static class Extensions
         {
             Predicate = r => r.Tags.Contains("live")
         });
+
+        app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
         return app;
     }
