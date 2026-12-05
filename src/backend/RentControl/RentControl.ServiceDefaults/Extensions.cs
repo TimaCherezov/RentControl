@@ -33,6 +33,7 @@ public static class Extensions
         builder.Services.AddSingleton<IMessageHeaderPropagator, CorrelationHeaderPropagator>();
         builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 
+        builder.Logging.ClearProviders();
         builder.ConfigureOpenTelemetry();
         builder.ConfigureSerilog();
 
@@ -75,6 +76,7 @@ public static class Extensions
                         LogEventLevel.Warning
                     )
                     .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
+                    .MinimumLevel.Override("Polly", LogEventLevel.Warning)
                     .MinimumLevel.Override("MassTransit", LogEventLevel.Information)
                     .ReadFrom.Configuration(builder.Configuration)
                     .Enrich.FromLogContext()
