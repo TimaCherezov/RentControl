@@ -7,6 +7,7 @@ public static class ServiceNames
     public const string PaymentsApi = "payments-api";
     public const string RealtimeApi = "realtime-api";
     public const string Front = "front";
+    public const string Jaeger = "jaeger";
 
-    public static readonly string[] All = [MainApi, MainWorker, PaymentsApi, RealtimeApi, Front];
+    public static readonly string[] All = [MainApi, MainWorker, PaymentsApi, RealtimeApi, Front, Jaeger];
 }

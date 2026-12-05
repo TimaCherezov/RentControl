@@ -32,11 +32,17 @@ var rabbitmq = builder.AddRabbitMQ("rabbitmq")
     .WithManagementPlugin()
     .WithLifetime(ContainerLifetime.Persistent);
 
-// Jaeger принимает traces по OTLP/gRPC и предоставляет UI для их просмотра
-var jaeger = builder.AddContainer("jaeger", "jaegertracing/all-in-one", "1.76.0")
-    .WithHttpEndpoint(targetPort: 16686, name: "ui")
-    .WithEndpoint(targetPort: 4317, name: Constants.JaegerOtlpGrpcEndpointName, scheme: "http")
-    .WithEnvironment("COLLECTOR_OTLP_ENABLED", "true");
+IResourceBuilder<ContainerResource>? jaeger = null;
+
+if (IsEnabled(ServiceNames.Jaeger))
+{
+    // Jaeger принимает traces по OTLP/gRPC и предоставляет UI для их просмотра
+    jaeger = builder.AddContainer("jaeger", "jaegertracing/all-in-one", "1.76.0")
+        .WithHttpEndpoint(targetPort: 16686, name: "ui")
+        .WithEndpoint(targetPort: 4317, name: Constants.JaegerOtlpGrpcEndpointName, scheme: "http")
+        .WithEnvironment("COLLECTOR_OTLP_ENABLED", "true")
+        .WithHttpHealthCheck("/api/services", endpointName: "ui");
+}
 
 IResourceBuilder<ProjectResource>? mainApi = null;
 IResourceBuilder<ProjectResource>? paymentsApi = null;
@@ -49,16 +55,26 @@ if (IsEnabled(ServiceNames.MainApi) || IsEnabled(ServiceNames.MainWorker))
     {
         mainApi = builder.AddProject<Projects.Main_Api>(ServiceNames.MainApi)
             .WithReference(mainDb).WaitFor(mainDb)
-            .WithReference(rabbitmq).WaitFor(rabbitmq)
-            .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName));
+            .WithReference(rabbitmq).WaitFor(rabbitmq);
+        if (jaeger is not null)
+        {
+            mainApi
+                .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName))
+                .WaitFor(jaeger);
+        }
     }
 
     if (IsEnabled(ServiceNames.MainWorker))
     {
-        builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
+        var mainWorker = builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
             .WithReference(mainDb).WaitFor(mainDb)
-            .WithReference(rabbitmq).WaitFor(rabbitmq)
-            .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName));
+            .WithReference(rabbitmq).WaitFor(rabbitmq);
+        if (jaeger is not null)
+        {
+            mainWorker
+                .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName))
+                .WaitFor(jaeger);
+        }
     }
 }
 
@@ -68,8 +84,13 @@ if (IsEnabled(ServiceNames.PaymentsApi))
 
     paymentsApi = builder.AddProject<Projects.Payments_Api>(ServiceNames.PaymentsApi)
         .WithReference(paymentsDb).WaitFor(paymentsDb)
-        .WithReference(rabbitmq).WaitFor(rabbitmq)
-        .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName));
+        .WithReference(rabbitmq).WaitFor(rabbitmq);
+    if (jaeger is not null)
+    {
+        paymentsApi
+            .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName))
+            .WaitFor(jaeger);
+    }
 
     if (mainApi is not null)
     {
@@ -82,8 +103,13 @@ if (IsEnabled(ServiceNames.PaymentsApi))
 if (IsEnabled(ServiceNames.RealtimeApi))
 {
     var realtimeApi = builder.AddProject<Projects.Realtime_Api>(ServiceNames.RealtimeApi)
-        .WithReference(rabbitmq).WaitFor(rabbitmq)
-        .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName));
+        .WithReference(rabbitmq).WaitFor(rabbitmq);
+    if (jaeger is not null)
+    {
+        realtimeApi
+            .WithEnvironment(Constants.JaegerOtlpEndpointEnvVar, jaeger.GetEndpoint(Constants.JaegerOtlpGrpcEndpointName))
+            .WaitFor(jaeger);
+    }
 
     if (mainApi is not null)
     {
