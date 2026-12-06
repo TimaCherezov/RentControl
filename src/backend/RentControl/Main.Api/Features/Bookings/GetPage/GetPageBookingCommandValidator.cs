@@ -9,7 +9,7 @@ public class GetPageBookingCommandValidator : AbstractValidator<GetPageBookingCo
     {
         RuleFor(x => x.Status).OptionalIsInEnum();
         RuleFor(x => x.PageNumber).GreaterThan(0);
-        RuleFor(x => x.PageSize).GreaterThan(0);
+        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
         RuleFor(x => x.UserId).Id();
     }
 }
