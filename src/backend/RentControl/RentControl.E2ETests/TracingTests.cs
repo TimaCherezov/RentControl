@@ -1,7 +1,3 @@
-// Закомментируйте эту строку, чтобы полностью отключить тест и поднятие фикстуры
-#define RUN_TRACING_TESTS
-
-#if RUN_TRACING_TESTS
 using Main.Model.Models;
 using RentControl.E2ETests.Utils;
 using Xunit;
@@ -11,9 +7,10 @@ namespace RentControl.E2ETests;
 /// <summary>
 /// Проверка сквозной трассировки:
 /// экспорт спанов из всех сервисов, сохранение единого Trace ID через RabbitMQ/Outbox
-/// и наличие спанов EF Core для работы с БД.
+/// и наличие спанов Npgsql для работы с БД.
 /// </summary>
 [Collection(TracingAppHostCollection.Name)]
+[Trait("Category", "Tracing")]
 public sealed class TracingTests(TracingAppHostFixture fixture)
 {
     [Fact]
@@ -38,17 +35,28 @@ public sealed class TracingTests(TracingAppHostFixture fixture)
             operationName: "POST api/Bookings",
             minStartTime: bookingStart,
             expectedServices: ["Main.Api", "Payments.Api", "Main.Worker", "Realtime.Api"],
-            failureDescription: $"В Jaeger не появился полный сквозной трейс создания брони {bookingId} по всем 4 сервисам");
+            failureDescription: $"В Jaeger не появился полный сквозной трейс создания брони {bookingId} по всем 4 сервисам",
+            predicate: HasCreatedBookingSpan);
 
-        AssertHasDbAndMessagingSpans(
+        AssertHasServiceSpans(
             bookingTrace,
-            expectedDbNames: ["maindb", "paymentsdb"],
-            expectedOperations: ["OrderCreated process", "InvoiceCreated process", "OrderChanged process"]);
+            expectedDbCalls:
+            [
+                ("Main.Api", "maindb"),
+                ("Payments.Api", "paymentsdb"),
+                ("Main.Worker", "maindb")
+            ],
+            expectedOperations:
+            [
+                ("Payments.Api", "OrderCreated process"),
+                ("Main.Worker", "InvoiceCreated process"),
+                ("Realtime.Api", "OrderChanged process")
+            ]);
 
         // Сценарий с фейк-оплатой счёта
         var paymentUrl = await TestPayments.GetPaymentUrlAsync(
             fixture.PaymentsApi, clientToken, bookingId, cancellationToken);
-        var invoiceId = paymentUrl["/fake-pay/".Length..];
+        var invoiceId = paymentUrl.Split('/', StringSplitOptions.RemoveEmptyEntries).Last();
 
         var payStart = DateTimeOffset.UtcNow.AddSeconds(-1);
         await TestPayments.FakePayAsync(fixture.PaymentsApi, paymentUrl, cancellationToken);
@@ -66,28 +74,41 @@ public sealed class TracingTests(TracingAppHostFixture fixture)
             failureDescription: $"В Jaeger не появился полный сквозной трейс оплаты {invoiceId}",
             predicate: trace => HasUrlPathContaining(trace, invoiceId));
 
-        AssertHasDbAndMessagingSpans(
+        AssertHasServiceSpans(
             paymentTrace,
-            expectedDbNames: ["paymentsdb", "maindb"],
-            expectedOperations: ["PaymentSucceeded process", "OrderChanged process"]);
+            expectedDbCalls:
+            [
+                ("Payments.Api", "paymentsdb"),
+                ("Main.Worker", "maindb")
+            ],
+            expectedOperations:
+            [
+                ("Main.Worker", "PaymentSucceeded process"),
+                ("Realtime.Api", "OrderChanged process")
+            ]);
     }
 
-    private static void AssertHasDbAndMessagingSpans(
+    private static void AssertHasServiceSpans(
         JaegerTrace trace,
-        string[] expectedDbNames,
-        string[] expectedOperations)
+        (string ServiceName, string DbName)[] expectedDbCalls,
+        (string ServiceName, string OperationName)[] expectedOperations)
     {
-        var operations = trace.Spans.Select(s => s.OperationName).ToList();
+        foreach (var (serviceName, dbName) in expectedDbCalls)
+        {
+            Assert.Contains(
+                trace.Spans,
+                s => s.ServiceName == serviceName &&
+                     s.OperationName == "postgresql" &&
+                     s.Attributes.TryGetValue("db.namespace", out var attrNs) &&
+                     string.Equals(attrNs, dbName, StringComparison.OrdinalIgnoreCase));
+        }
 
-        var traceIds = trace.Spans.Select(s => s.TraceId).Distinct().ToList();
-        Assert.Single(traceIds);
-
-        Assert.DoesNotContain("postgresql", operations);
-        foreach (var dbName in expectedDbNames)
-            Assert.Contains(dbName, operations);
-
-        foreach (var expectedOp in expectedOperations)
-            Assert.Contains(expectedOp, operations);
+        foreach (var (serviceName, operationName) in expectedOperations)
+        {
+            Assert.Contains(
+                trace.Spans,
+                s => s.ServiceName == serviceName && s.OperationName == operationName);
+        }
     }
 
     private static bool HasUrlPathContaining(JaegerTrace trace, string substring)
@@ -96,5 +117,12 @@ public sealed class TracingTests(TracingAppHostFixture fixture)
             span.Attributes.TryGetValue("url.path", out var urlPath) &&
             urlPath.Contains(substring, StringComparison.OrdinalIgnoreCase));
     }
+    
+    private static bool HasCreatedBookingSpan(JaegerTrace trace)
+    {
+        return trace.Spans.Any(span =>
+            span is { ServiceName: "Main.Api", OperationName: "POST api/Bookings" } 
+            && span.Attributes.TryGetValue("http.response.status_code", out var statusCode) 
+            && statusCode == "201");
+    }
 }
-#endif
