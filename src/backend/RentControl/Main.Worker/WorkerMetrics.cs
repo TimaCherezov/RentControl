@@ -10,6 +10,7 @@ public sealed class WorkerMetrics
 
     public Gauge<long> PendingTasks { get; }
     public Histogram<double> JobDuration { get; }
+    public Counter<long> LeaseSkipped { get; }
 
     public WorkerMetrics(IMeterFactory factory)
     {
@@ -24,6 +25,11 @@ public sealed class WorkerMetrics
             $"{MeterName}.job.duration",
             "s",
             "Task duration"
+        );
+        LeaseSkipped = _meter.CreateCounter<long>(
+            $"{MeterName}.lease.skipped",
+            "{lease}",
+            "Lease not acquired"
         );
     }
 }

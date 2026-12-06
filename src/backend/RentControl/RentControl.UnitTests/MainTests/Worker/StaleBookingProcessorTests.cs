@@ -208,8 +208,8 @@ public class StaleBookingProcessorTests
     {
         var meterFactory = new Mock<IMeterFactory>();
         meterFactory
-            .Setup(f => f.Create(It.IsAny<string>()))
-            .Returns((string name) => new Meter(name));
+            .Setup(f => f.Create(It.IsAny<MeterOptions>()))
+            .Returns((MeterOptions options) => new Meter(options));
 
         var workerMetrics = new WorkerMetrics(meterFactory.Object);
 

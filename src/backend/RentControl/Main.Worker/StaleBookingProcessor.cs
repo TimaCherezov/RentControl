@@ -45,101 +45,107 @@ public sealed class StaleBookingProcessor(
         CancellationToken cancellationToken
     )
     {
-        var sw = Stopwatch.StartNew();
+        var bookingId = candidate.BookingId;
+        var lease = await stateStore.TryAcquireAsync(
+            TaskName,
+            bookingId,
+            LeaseDuration,
+            cancellationToken
+        );
+
+        if (lease.Status != WorkerTaskLeaseStatus.Acquired)
+        {
+            workerMetrics.LeaseSkipped.Add(
+                1,
+                new KeyValuePair<string, object?>("task", TaskName),
+                new KeyValuePair<string, object?>("lease_status", lease.Status.ToString())
+            );
+            return;
+        }
+
+        var leaseOwner = lease.LeaseOwner!.Value;
+        var startTimestamp = Stopwatch.GetTimestamp();
+        string status;
+
         try
         {
-            var bookingId = candidate.BookingId;
-            var lease = await stateStore.TryAcquireAsync(
-                TaskName,
-                bookingId,
-                LeaseDuration,
-                cancellationToken
-            );
-
-            if (lease.Status != WorkerTaskLeaseStatus.Acquired)
-            {
-                return;
-            }
-
-            var leaseOwner = lease.LeaseOwner!.Value;
-
-            try
-            {
-                var cancelled = await uow.ExecuteInTransactionAsync(
-                    async () =>
-                    {
-                        var changed = await uow.Bookings.TryCancelStalePendingAsync(
-                            bookingId,
-                            candidate.StatusChangedAt,
-                            DateTimeOffset.UtcNow,
-                            cancellationToken
-                        );
-
-                        if (changed)
-                        {
-                            await publishEndpoint.Publish(
-                                new OrderChanged(
-                                    bookingId,
-                                    candidate.UserId,
-                                    nameof(BookingStatusEnum.Cancelled)
-                                ),
-                                cancellationToken
-                            );
-                        }
-
-                        await stateStore.CompleteAsync(
-                            TaskName,
-                            bookingId,
-                            leaseOwner,
-                            cancellationToken
-                        );
-                        return changed;
-                    },
-                    cancellationToken
-                );
-
-                if (cancelled)
+            var cancelled = await uow.ExecuteInTransactionAsync(
+                async () =>
                 {
-                    logger.LogInformation(
-                        "Зависшая бронь {BookingId} отменена, единица товара освобождена",
-                        bookingId
+                    var changed = await uow.Bookings.TryCancelStalePendingAsync(
+                        bookingId,
+                        candidate.StatusChangedAt,
+                        DateTimeOffset.UtcNow,
+                        cancellationToken
                     );
-                }
-            }
-            catch (Exception exception)
-            {
-                logger.LogError(
-                    exception,
-                    "Не удалось обработать зависшую бронь {BookingId}",
-                    bookingId
-                );
 
-                try
-                {
-                    await stateStore.MarkFailedAsync(
+                    if (changed)
+                    {
+                        await publishEndpoint.Publish(
+                            new OrderChanged(
+                                bookingId,
+                                candidate.UserId,
+                                nameof(BookingStatusEnum.Cancelled)
+                            ),
+                            cancellationToken
+                        );
+                    }
+
+                    await stateStore.CompleteAsync(
                         TaskName,
                         bookingId,
                         leaseOwner,
-                        exception.ToString(),
-                        CancellationToken.None
+                        cancellationToken
                     );
-                }
-                catch (Exception stateException)
-                {
-                    logger.LogError(
-                        stateException,
-                        "Не удалось сохранить состояние Failed для зависшей брони {BookingId}",
-                        bookingId
-                    );
-                }
+                    return changed;
+                },
+                cancellationToken
+            );
+
+            status = cancelled ? "cancelled" : "noop";
+
+            if (cancelled)
+            {
+                logger.LogInformation(
+                    "Зависшая бронь {BookingId} отменена, единица товара освобождена",
+                    bookingId
+                );
             }
         }
-        finally
+        catch (Exception exception)
         {
-            workerMetrics.JobDuration.Record(
-                sw.Elapsed.TotalSeconds,
-                new KeyValuePair<string, object?>("task", TaskName)
+            status = "failed";
+
+            logger.LogError(
+                exception,
+                "Не удалось обработать зависшую бронь {BookingId}",
+                bookingId
             );
+
+            try
+            {
+                await stateStore.MarkFailedAsync(
+                    TaskName,
+                    bookingId,
+                    leaseOwner,
+                    exception.ToString(),
+                    CancellationToken.None
+                );
+            }
+            catch (Exception stateException)
+            {
+                logger.LogError(
+                    stateException,
+                    "Не удалось сохранить состояние Failed для зависшей брони {BookingId}",
+                    bookingId
+                );
+            }
         }
+
+        workerMetrics.JobDuration.Record(
+            Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds,
+            new KeyValuePair<string, object?>("task", TaskName),
+            new KeyValuePair<string, object?>("status", status)
+        );
     }
 }
