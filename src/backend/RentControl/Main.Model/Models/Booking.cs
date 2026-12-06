@@ -27,7 +27,7 @@ public class Booking
     public DateTimeOffset? ActualReturnAt { get; set; }
 
     /// <summary>
-    /// Общая сумма бронирования с учётом возможной задержки. Проставляется после заверщения бронирования.
+    /// Плановая стоимость аренды, рассчитываемая при создании бронирования.
     /// </summary>
     public decimal? TotalRentalCost { get; set; }
 

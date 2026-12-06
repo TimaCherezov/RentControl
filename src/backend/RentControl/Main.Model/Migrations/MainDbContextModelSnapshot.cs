@@ -36,7 +36,8 @@ namespace Main.Model.Migrations
                         .HasColumnType("text");
 
                     b.Property<decimal>("DepositAmount")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<DateTimeOffset>("EndAt")
                         .HasColumnType("timestamp with time zone");
@@ -59,7 +60,8 @@ namespace Main.Model.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.Property<decimal?>("TotalRentalCost")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -105,22 +107,27 @@ namespace Main.Model.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("DailyRate")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal?>("DepositOverride")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
                     b.Property<decimal>("HourlyRate")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal>("MarketValue")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal?>("MonthlyRate")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -128,7 +135,8 @@ namespace Main.Model.Migrations
                         .HasColumnType("character varying(50)");
 
                     b.Property<decimal?>("WeeklyRate")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.HasKey("Id");
 
@@ -186,7 +194,8 @@ namespace Main.Model.Migrations
                         .HasColumnType("date");
 
                     b.Property<decimal>("PurchasePrice")
-                        .HasColumnType("numeric");
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("SerialNumber")
                         .IsRequired()

@@ -7,6 +7,6 @@ public class GetPageLocationCommandValidator : AbstractValidator<GetPageLocation
 	public GetPageLocationCommandValidator()
 	{
 		RuleFor(x => x.PageNumber).GreaterThan(0);
-		RuleFor(x => x.PageSize).GreaterThan(0);
+		RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
 	}
 }
