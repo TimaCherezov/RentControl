@@ -8,36 +8,36 @@ namespace RentControl.E2ETests.Utils;
 /// </summary>
 public static class Polling
 {
-    public static async Task<T> WaitUntilAsync<T>(
-        Func<CancellationToken, Task<T>> probe,
-        string failureDescription,
-        TimeSpan? timeout = null,
-        TimeSpan? interval = null)
-    {
-        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(60);
-        var deadline = DateTimeOffset.UtcNow + effectiveTimeout;
-        var delay = interval ?? TimeSpan.FromMilliseconds(500);
+	public static async Task<T> WaitUntilAsync<T>(
+		Func<CancellationToken, Task<T>> probe,
+		string failureDescription,
+		TimeSpan? timeout = null,
+		TimeSpan? interval = null)
+	{
+		var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(60);
+		var delay = interval ?? TimeSpan.FromMilliseconds(500);
+		var testToken = TestContext.Current.CancellationToken;
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.Current.CancellationToken);
-        timeoutCts.CancelAfter(effectiveTimeout);
+		using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+		timeoutCts.CancelAfter(effectiveTimeout);
 
-        while (true)
-        {
-            var result = await probe(timeoutCts.Token);
+		try
+		{
+			while (true)
+			{
+				var result = await probe(timeoutCts.Token);
+				if (result is not null)
+				{
+					return result;
+				}
 
-            if (result is not null)
-            {
-                return result;
-            }
-
-            if (DateTimeOffset.UtcNow >= deadline)
-            {
-                throw new TimeoutException(
-                    $"Условие не выполнено за {effectiveTimeout}: {failureDescription}");
-            }
-
-            await Task.Delay(delay, timeoutCts.Token);
-        }
-    }
+				await Task.Delay(delay, timeoutCts.Token);
+			}
+		}
+		catch (OperationCanceledException) when (!testToken.IsCancellationRequested)
+		{
+			throw new TimeoutException(
+				$"Условие не выполнено за {effectiveTimeout}: {failureDescription}");
+		}
+	}
 }

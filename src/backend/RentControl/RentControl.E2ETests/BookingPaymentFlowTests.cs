@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Main.Model.Models;
 using RentControl.E2ETests.Utils;
 using Xunit;
@@ -39,17 +37,18 @@ public sealed class BookingPaymentFlowTests(AppHostFixture fixture)
             booking.GetProperty("depositAmount").GetDecimal() > 0,
             "У брони должен быть положительный депозит для выставления счёта");
 
-        var readyBooking = await WaitForInvoiceCreatedAsync(clientToken, bookingId);
+        var readyBooking = await TestBookings.WaitForInvoiceCreatedAsync(fixture.MainApi, clientToken, bookingId);
         Assert.True(
             readyBooking.GetProperty("isInvoiceCreated").GetBoolean(),
             $"Payments не выставил счёт по брони {bookingId}: isInvoiceCreated не стал true");
 
-        var paymentUrl = await GetPaymentUrlAsync(clientToken, bookingId, cancellationToken);
+        var paymentUrl = await TestPayments.GetPaymentUrlAsync(
+            fixture.PaymentsApi, clientToken, bookingId, cancellationToken);
         Assert.Matches(
             @"^/fake-pay/[0-9a-f-]{36}$",
             paymentUrl);
 
-        var paid = await FakePayAsync(paymentUrl, cancellationToken);
+        var paid = await TestPayments.FakePayAsync(fixture.PaymentsApi, paymentUrl, cancellationToken);
         Assert.True(
             "Paid" == paid.GetProperty("status").GetString(),
             "Оплата счёта не прошла");
@@ -57,8 +56,8 @@ public sealed class BookingPaymentFlowTests(AppHostFixture fixture)
             bookingId == paid.GetProperty("bookingId").GetGuid(),
             "Счёт оплачен не по той брони");
 
-        var confirmedBooking = await WaitForStatusAsync(
-            clientToken, bookingId, BookingStatusEnum.Confirmed,
+        var confirmedBooking = await TestBookings.WaitForStatusAsync(
+            fixture.MainApi, clientToken, bookingId, BookingStatusEnum.Confirmed,
             $"Main не подтвердил бронь {bookingId} после оплаты счёта");
         Assert.True(
             (int)BookingStatusEnum.Confirmed == confirmedBooking.GetProperty("bookingStatus").GetInt32(),
@@ -77,10 +76,11 @@ public sealed class BookingPaymentFlowTests(AppHostFixture fixture)
         var booking = await TestBookings.CreateAsync(fixture.MainApi, clientToken, catalog, cancellationToken);
         var bookingId = booking.GetProperty("id").GetGuid();
 
-        await WaitForInvoiceCreatedAsync(clientToken, bookingId);
+        await TestBookings.WaitForInvoiceCreatedAsync(fixture.MainApi, clientToken, bookingId);
 
-        var paymentUrl = await GetPaymentUrlAsync(clientToken, bookingId, cancellationToken);
-        var paid = await FakePayAsync(paymentUrl, cancellationToken);
+        var paymentUrl = await TestPayments.GetPaymentUrlAsync(
+            fixture.PaymentsApi, clientToken, bookingId, cancellationToken);
+        var paid = await TestPayments.FakePayAsync(fixture.PaymentsApi, paymentUrl, cancellationToken);
         Assert.True(
             bookingId == paid.GetProperty("bookingId").GetGuid(),
             "Счёт оплачен не по той брони");
@@ -103,8 +103,8 @@ public sealed class BookingPaymentFlowTests(AppHostFixture fixture)
             HttpStatusCode.Conflict == repeatedFakePay.StatusCode,
             $"Повторная оплата уже оплаченного счёта должна вернуть 409, пришло {(int)repeatedFakePay.StatusCode}");
 
-        var confirmedBooking = await WaitForStatusAsync(
-            clientToken, bookingId, BookingStatusEnum.Confirmed,
+        var confirmedBooking = await TestBookings.WaitForStatusAsync(
+            fixture.MainApi, clientToken, bookingId, BookingStatusEnum.Confirmed,
             $"Main не подтвердил бронь {bookingId} после оплаты счёта");
         Assert.True(
             (int)BookingStatusEnum.Confirmed == confirmedBooking.GetProperty("bookingStatus").GetInt32(),
@@ -128,66 +128,5 @@ public sealed class BookingPaymentFlowTests(AppHostFixture fixture)
         Assert.True(
             HttpStatusCode.NotFound == response.StatusCode,
             $"Payments должен вернуть 404 для брони {unknownBookingId} без счёта, пришло {(int)response.StatusCode}");
-    }
-
-    private async Task<JsonElement> WaitForInvoiceCreatedAsync(string accessToken, Guid bookingId)
-    {
-        return (await Polling.WaitUntilAsync(
-            async ct =>
-            {
-                var booking = await TestBookings.GetByIdAsync(fixture.MainApi, accessToken, bookingId, ct);
-                JsonElement? result =
-                    booking.GetProperty("isInvoiceCreated").GetBoolean() ? booking : null;
-                return result;
-            },
-            $"Payments не выставил счёт по брони {bookingId}: isInvoiceCreated не стал true")).Value;
-    }
-
-    private async Task<JsonElement> WaitForStatusAsync(
-        string accessToken,
-        Guid bookingId,
-        BookingStatusEnum status,
-        string failureDescription)
-    {
-        return (await Polling.WaitUntilAsync(
-            async ct =>
-            {
-                var booking = await TestBookings.GetByIdAsync(fixture.MainApi, accessToken, bookingId, ct);
-                JsonElement? result =
-                    booking.GetProperty("bookingStatus").GetInt32() == (int)status ? booking : null;
-                return result;
-            },
-            failureDescription)).Value;
-    }
-
-    private async Task<string> GetPaymentUrlAsync(
-        string accessToken,
-        Guid bookingId,
-        CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post,
-            $"api/invoices/by-booking/{bookingId}/pay");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-
-        using var response = await fixture.PaymentsApi.SendAsync(request, cancellationToken);
-        Assert.True(response.IsSuccessStatusCode,
-            $"Payments не вернул ссылку на оплату по брони {bookingId}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(cancellationToken)}");
-
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        var paymentUrl = body.GetProperty("paymentUrl").GetString();
-
-        Assert.False(string.IsNullOrWhiteSpace(paymentUrl),
-            $"Payments вернул пустую ссылку на оплату по брони {bookingId}");
-        return paymentUrl!;
-    }
-
-    private async Task<JsonElement> FakePayAsync(string paymentUrl, CancellationToken cancellationToken)
-    {
-        using var response = await fixture.PaymentsApi.GetAsync($"api/invoices{paymentUrl}", cancellationToken);
-        Assert.True(response.IsSuccessStatusCode,
-            $"Оплата по ссылке {paymentUrl} не прошла: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(cancellationToken)}");
-
-        return await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
     }
 }
