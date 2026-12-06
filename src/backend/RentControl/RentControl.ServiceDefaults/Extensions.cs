@@ -17,6 +17,7 @@ using Serilog;
 using Serilog.Enrichers.Span;
 using Serilog.Events;
 using Serilog.Formatting.Json;
+using System.Text;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -249,15 +250,52 @@ public static class Extensions
         if (string.IsNullOrWhiteSpace(mgmtUrl) || string.IsNullOrWhiteSpace(connectionString))
             return builder;
         
+        builder.Services.AddHttpClient(QueueMetricsBackgroundService.ClientName, client 
+                => client.ConfigureForQueue(connectionString, mgmtUrl));
         builder.Services.AddSingleton<QueueMetrics>();
         builder.Services.AddHostedService(sp => new QueueMetricsBackgroundService(
-                    connectionString, 
-                    mgmtUrl, 
                     sp.GetRequiredService<ILogger<QueueMetricsBackgroundService>>(), 
-                    sp.GetRequiredService<QueueMetrics>())
+                    sp.GetRequiredService<QueueMetrics>(),
+                    sp.GetRequiredService<IHttpClientFactory>())
         );
 
         return builder;
+    }
+
+    private static HttpClient ConfigureForQueue(
+        this HttpClient client,
+        string connectionString,
+        string mgmtUrl
+    )
+    {
+        if (
+            !Uri.TryCreate(connectionString, UriKind.Absolute, out var uri)
+            || string.IsNullOrEmpty(uri.UserInfo)
+        )
+            throw new InvalidOperationException(
+                "Connection string must be a valid absolute URI containing user credentials (userinfo)."
+            );
+
+        if (
+            !Uri.TryCreate(
+                mgmtUrl.EndsWith('/') ? mgmtUrl : mgmtUrl + "/",
+                UriKind.Absolute,
+                out var baseUri
+            )
+        )
+            throw new InvalidOperationException(
+                "RabbitMQ Management URL must be a valid absolute URI."
+            );
+
+        var userInfo = Uri.UnescapeDataString(uri.UserInfo);
+
+        client.BaseAddress = baseUri;
+
+        client.DefaultRequestHeaders.Authorization = new(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(userInfo))
+        );
+        return client;
     }
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
