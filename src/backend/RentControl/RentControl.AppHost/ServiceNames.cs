@@ -9,5 +9,5 @@ public static class ServiceNames
     public const string Front = "front";
     public const string Jaeger = "jaeger";
 
-    public static readonly string[] All = [MainApi, MainWorker, PaymentsApi, RealtimeApi, Front, Jaeger];
+    public static readonly string[] All = [MainApi, MainWorker, PaymentsApi, RealtimeApi, Front];
 }
