@@ -33,6 +33,8 @@ var rabbitmq = builder.AddRabbitMQ("rabbitmq")
 
 IResourceBuilder<ProjectResource>? mainApi = null;
 IResourceBuilder<ProjectResource>? paymentsApi = null;
+IResourceBuilder<ProjectResource>? realtimeApi = null;
+IResourceBuilder<ProjectResource>? mainWorker = null;
 
 if (IsEnabled(ServiceNames.MainApi) || IsEnabled(ServiceNames.MainWorker))
 {
@@ -42,12 +44,13 @@ if (IsEnabled(ServiceNames.MainApi) || IsEnabled(ServiceNames.MainWorker))
     {
         mainApi = builder.AddProject<Projects.Main_Api>(ServiceNames.MainApi)
             .WithReference(mainDb).WaitFor(mainDb)
-            .WithReference(rabbitmq).WaitFor(rabbitmq);
+            .WithReference(rabbitmq).WaitFor(rabbitmq)
+            .WithEnvironment("RabbitMq__ManagementUrl", rabbitmq.GetEndpoint("management"));
     }
 
     if (IsEnabled(ServiceNames.MainWorker))
     {
-        builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
+        mainWorker = builder.AddProject<Projects.Main_Worker>(ServiceNames.MainWorker)
             .WithReference(mainDb).WaitFor(mainDb)
             .WithReference(rabbitmq).WaitFor(rabbitmq);
     }
@@ -71,7 +74,7 @@ if (IsEnabled(ServiceNames.PaymentsApi))
 
 if (IsEnabled(ServiceNames.RealtimeApi))
 {
-    var realtimeApi = builder.AddProject<Projects.Realtime_Api>(ServiceNames.RealtimeApi)
+    realtimeApi = builder.AddProject<Projects.Realtime_Api>(ServiceNames.RealtimeApi)
         .WithReference(rabbitmq).WaitFor(rabbitmq);
 
     if (mainApi is not null)
@@ -89,5 +92,20 @@ if (IsEnabled(ServiceNames.Front))
         .WithReference(mainApi!).WaitFor(mainApi!)
         .WithReference(paymentsApi!).WaitFor(paymentsApi!);
 }
+
+var prometheus = builder.AddContainer("prometheus", "prom/prometheus:v2.53.0")
+    .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway")
+    .WithEntrypoint("/etc/prometheus/entrypoint.sh")
+    .WithBindMount("prometheus/entrypoint.sh", "/etc/prometheus/entrypoint.sh")
+    .WithHttpEndpoint(port: 9090, targetPort: 9090, name: "ui");
+
+if (mainApi is not null) prometheus.WithReference(mainApi);
+if (realtimeApi is not null) prometheus.WithReference(realtimeApi);
+if (paymentsApi is not null) prometheus.WithReference(paymentsApi);
+if (mainWorker is not null) prometheus.WithReference(mainWorker);
+
+builder.AddContainer("grafana", "grafana/grafana:11.4.0")
+    .WithBindMount("grafana/datasources.yml", "/etc/grafana/provisioning/datasources/datasources.yml")
+    .WithHttpEndpoint(port: 3000, targetPort: 3000, name: "ui");
 
 builder.Build().Run();

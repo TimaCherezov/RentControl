@@ -43,4 +43,11 @@ public static class MainWorkerExtensions
 
         return builder;
     }
+
+    public static IHostApplicationBuilder AddMainWorkerMetrics(this IHostApplicationBuilder builder)
+    {
+        builder.Services.AddSingleton<WorkerMetrics>();
+
+        return builder;
+    }
 }

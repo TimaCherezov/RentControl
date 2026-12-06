@@ -57,6 +57,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.AddPostgresHealthCheck("maindb");
 builder.AddRabbitMqHealthCheck();
+builder.AddQueueMetrics();
 
 builder.AddMainDatabase("maindb");
 

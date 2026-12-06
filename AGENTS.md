@@ -23,6 +23,16 @@ dotnet run --project src/backend/RentControl/RentControl.AppHost
 
 AppHost поднимает и фронт: vite dev-сервер с прокси `/api` → Main.Api, `/api/invoices` → Payments.Api (цели прокси Aspire передаёт через env, ссылка на фронт — в дашборде). Для фронта нужен Node.js; `npm install` Aspire делает сам при старте. Состав сервисов задаётся конфигом `Services` (csv): по умолчанию стартуют все; при наличии `front` AppHost сам поднимет `main-api` и `payments-api`. Под `dotnet run` состав определяется launch-профилем — env из шелла профиль перекрывает, поэтому фронт сейчас включается только профилем `all`.
 
+## Метрики (Prometheus + Grafana)
+
+Поднимаются как Aspire-контейнеры: Prometheus :9090, Grafana :3000. Prometheus скрейпит /metrics всех сервисов (main-api, payments-api, realtime-api, main-worker).
+
+На Windows/macOS (Docker Desktop) работает из коробки. На Linux контейнер -> хост режется файрволом (INPUT), нужен один раз на машину:
+
+    sudo iptables -I INPUT -s 172.19.0.0/16 -p tcp -m multiport --dports 5097,5211,5212,5234 -j ACCEPT
+
+Правило непостоянное (слетит после перезагрузки). Закрепить: `sudo netfilter-persistent save` (пакет iptables-persistent) или `sudo iptables-save > /etc/iptables/rules.v4`. Сеть Aspire может отличаться, проверить `docker network inspect`.
+
 ## Тестирование
 
 Пирамида:
