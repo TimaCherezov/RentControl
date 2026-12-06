@@ -29,29 +29,27 @@ public sealed class TracingTests(TracingAppHostFixture fixture)
 
         await TestBookings.WaitForInvoiceCreatedAsync(fixture.MainApi, clientToken, bookingId);
 
-        var bookingTrace = await JaegerTraceClient.WaitForTraceAsync(
+        (string ServiceName, string DbName)[] bookingDbCalls =
+        [
+            ("Main.Api", "maindb"),
+            ("Payments.Api", "paymentsdb"),
+            ("Main.Worker", "maindb")
+        ];
+        (string ServiceName, string OperationName)[] bookingOperations =
+        [
+            ("Payments.Api", "OrderCreated process"),
+            ("Main.Worker", "InvoiceCreated process"),
+            ("Realtime.Api", "OrderChanged process")
+        ];
+
+        await JaegerTraceClient.WaitForTraceAsync(
             fixture.JaegerApi,
             rootService: "Main.Api",
             operationName: "POST api/Bookings",
             minStartTime: bookingStart,
             expectedServices: ["Main.Api", "Payments.Api", "Main.Worker", "Realtime.Api"],
             failureDescription: $"В Jaeger не появился полный сквозной трейс создания брони {bookingId} по всем 4 сервисам",
-            predicate: HasCreatedBookingSpan);
-
-        AssertHasServiceSpans(
-            bookingTrace,
-            expectedDbCalls:
-            [
-                ("Main.Api", "maindb"),
-                ("Payments.Api", "paymentsdb"),
-                ("Main.Worker", "maindb")
-            ],
-            expectedOperations:
-            [
-                ("Payments.Api", "OrderCreated process"),
-                ("Main.Worker", "InvoiceCreated process"),
-                ("Realtime.Api", "OrderChanged process")
-            ]);
+            predicate: trace => HasCreatedBookingSpan(trace) && HasExpectedSpans(trace, bookingDbCalls, bookingOperations));
 
         // Сценарий с фейк-оплатой счёта
         var paymentUrl = await TestPayments.GetPaymentUrlAsync(
@@ -65,50 +63,45 @@ public sealed class TracingTests(TracingAppHostFixture fixture)
             fixture.MainApi, clientToken, bookingId, BookingStatusEnum.Confirmed,
             $"Main не подтвердил бронь {bookingId} после оплаты");
 
-        var paymentTrace = await JaegerTraceClient.WaitForTraceAsync(
+        (string ServiceName, string DbName)[] paymentDbCalls =
+        [
+            ("Payments.Api", "paymentsdb"),
+            ("Main.Worker", "maindb")
+        ];
+        (string ServiceName, string OperationName)[] paymentOperations =
+        [
+            ("Main.Worker", "PaymentSucceeded process"),
+            ("Realtime.Api", "OrderChanged process")
+        ];
+
+        await JaegerTraceClient.WaitForTraceAsync(
             fixture.JaegerApi,
             rootService: "Payments.Api",
             operationName: "GET api/invoices/fake-pay/{invoiceId:guid}",
             minStartTime: payStart,
             expectedServices: ["Payments.Api", "Main.Worker", "Realtime.Api"],
             failureDescription: $"В Jaeger не появился полный сквозной трейс оплаты {invoiceId}",
-            predicate: trace => HasUrlPathContaining(trace, invoiceId));
-
-        AssertHasServiceSpans(
-            paymentTrace,
-            expectedDbCalls:
-            [
-                ("Payments.Api", "paymentsdb"),
-                ("Main.Worker", "maindb")
-            ],
-            expectedOperations:
-            [
-                ("Main.Worker", "PaymentSucceeded process"),
-                ("Realtime.Api", "OrderChanged process")
-            ]);
+            predicate: trace => HasUrlPathContaining(trace, invoiceId) && HasExpectedSpans(trace, paymentDbCalls, paymentOperations));
     }
 
-    private static void AssertHasServiceSpans(
+    private static bool HasExpectedSpans(
         JaegerTrace trace,
         (string ServiceName, string DbName)[] expectedDbCalls,
         (string ServiceName, string OperationName)[] expectedOperations)
     {
-        foreach (var (serviceName, dbName) in expectedDbCalls)
-        {
-            Assert.Contains(
-                trace.Spans,
-                s => s.ServiceName == serviceName &&
-                     s.OperationName == "postgresql" &&
-                     s.Attributes.TryGetValue("db.namespace", out var attrNs) &&
-                     string.Equals(attrNs, dbName, StringComparison.OrdinalIgnoreCase));
-        }
+        var hasAllDbCalls = expectedDbCalls.All(expected =>
+            trace.Spans.Any(s =>
+                s.ServiceName == expected.ServiceName &&
+                s.OperationName == "postgresql" &&
+                s.Attributes.TryGetValue("db.namespace", out var attrNs) &&
+                string.Equals(attrNs, expected.DbName, StringComparison.OrdinalIgnoreCase)));
 
-        foreach (var (serviceName, operationName) in expectedOperations)
-        {
-            Assert.Contains(
-                trace.Spans,
-                s => s.ServiceName == serviceName && s.OperationName == operationName);
-        }
+        var hasAllOperations = expectedOperations.All(expected =>
+            trace.Spans.Any(s =>
+                s.ServiceName == expected.ServiceName &&
+                s.OperationName == expected.OperationName));
+
+        return hasAllDbCalls && hasAllOperations;
     }
 
     private static bool HasUrlPathContaining(JaegerTrace trace, string substring)
