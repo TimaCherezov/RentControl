@@ -3,7 +3,6 @@ using Main.Model.Models;
 using Main.Model.UnitOfWork;
 using MassTransit;
 using RentControl.Common.IntegrationEvents;
-using RentControl.ServiceDefaults;
 
 namespace Main.Worker;
 
@@ -11,7 +10,8 @@ public sealed class StaleBookingProcessor(
     IMainUnitOfWork uow,
     IWorkerTaskStateStore stateStore,
     IPublishEndpoint publishEndpoint,
-    ILogger<StaleBookingProcessor> logger
+    ILogger<StaleBookingProcessor> logger,
+    WorkerMetrics workerMetrics
 )
 {
     public const string TaskName = "stale-booking-canceller";
@@ -29,7 +29,7 @@ public sealed class StaleBookingProcessor(
         );
 
         var pending = candidates.Count;
-        AppMetrics.PendingTasks.Record(
+        workerMetrics.PendingTasks.Record(
             pending,
             new KeyValuePair<string, object?>("task", TaskName)
         );
@@ -37,12 +37,6 @@ public sealed class StaleBookingProcessor(
         foreach (var candidate in candidates)
         {
             await ProcessBookingAsync(candidate, cancellationToken);
-
-            pending--;
-            AppMetrics.PendingTasks.Record(
-                pending,
-                new KeyValuePair<string, object?>("task", TaskName)
-            );
         }
     }
 
@@ -142,7 +136,7 @@ public sealed class StaleBookingProcessor(
         }
         finally
         {
-            AppMetrics.JobDuration.Record(
+            workerMetrics.JobDuration.Record(
                 sw.Elapsed.TotalSeconds,
                 new KeyValuePair<string, object?>("task", TaskName)
             );

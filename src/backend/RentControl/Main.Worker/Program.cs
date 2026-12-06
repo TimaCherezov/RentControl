@@ -9,6 +9,7 @@ builder.AddServiceDefaults();
 builder.AddMainDatabase("maindb", disableRetry: true);
 
 builder.AddMainWorkerBus();
+builder.AddMainWorkerMetrics();
 
 var app = builder.Build();
 app.MapDefaultEndpoints();

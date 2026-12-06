@@ -5,10 +5,11 @@ using Microsoft.Extensions.Logging;
 
 namespace RentControl.ServiceDefaults;
 
-public sealed class RabbitMqQueueMetricsBackgroundService(
+public sealed class QueueMetricsBackgroundService(
     string connectionString,
     string mgmtUrl,
-    ILogger<RabbitMqQueueMetricsBackgroundService> logger
+    ILogger<QueueMetricsBackgroundService> logger,
+    QueueMetrics metrics
 ) : BackgroundService
 {
     private readonly HttpClient http = CreateClient(connectionString, mgmtUrl);
@@ -23,21 +24,21 @@ public sealed class RabbitMqQueueMetricsBackgroundService(
             try
             {
                 var queues = await http.GetFromJsonAsync<List<QueueInfo>>(
-                    $"{http.BaseAddress}api/queues",
+                    $"api/queues",
                     stoppingToken
                 );
                 if (queues is null)
                     continue;
 
                 foreach (var q in queues)
-                    AppMetrics.QueueMessages.Record(
+                    metrics.QueueMessages.Record(
                         q.Messages,
                         new KeyValuePair<string, object?>("queue", q.Name)
                     );
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogWarning($"Failed to get RabbitMQ queue lengths: {ex}");
+                logger.LogWarning(ex, $"Failed to get RabbitMQ queue lengths.");
             }
         }
     }
@@ -47,7 +48,8 @@ public sealed class RabbitMqQueueMetricsBackgroundService(
     private static HttpClient CreateClient(string connectionString, string mgmtUrl)
     {
         var uri = new Uri(connectionString);
-        var http = new HttpClient { BaseAddress = new Uri(mgmtUrl) };
+        var baseUri = new Uri(mgmtUrl.EndsWith('/') ? mgmtUrl : mgmtUrl + "/");
+        var http = new HttpClient { BaseAddress = baseUri };
         http.DefaultRequestHeaders.Authorization = new(
             "Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(uri.UserInfo))

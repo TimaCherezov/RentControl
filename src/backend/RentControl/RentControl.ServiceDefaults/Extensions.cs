@@ -1,7 +1,6 @@
 using MassTransit.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -116,7 +115,10 @@ public static class Extensions
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
-                    .AddMeter(AppMetrics.Meter.Name);
+                    .AddMeter(MeterNames.Worker)
+                    .AddMeter(MeterNames.Queue)
+                    .AddMeter("Npgsql")
+                    .AddMeter("MassTransit");
 
                 if (builder is WebApplicationBuilder)
                     metrics.AddPrometheusExporter();
@@ -234,21 +236,26 @@ public static class Extensions
         return builder;
     }
 
-    public static TBuilder AddRabbitMqQueueMetrics<TBuilder>(
+    public static TBuilder AddQueueMetrics<TBuilder>(
         this TBuilder builder,
         string connectionName = "rabbitmq")
         where TBuilder : IHostApplicationBuilder 
     {
-        var connectionString = builder.Configuration.GetConnectionString(connectionName)
-            ?? throw new InvalidOperationException($"Not found connectionString '{connectionName}'");
+        var connectionString = builder.Configuration.GetConnectionString(connectionName);
     
         var mgmtUrl = builder.Configuration["RabbitMq:ManagementUrl"];
 
         // Poller опционален: без management URL (напр. интеграционные тесты) просто не включаем.
         if (string.IsNullOrWhiteSpace(mgmtUrl) || string.IsNullOrWhiteSpace(connectionString))
             return builder;
-
-        builder.Services.AddHostedService(sp => new RabbitMqQueueMetricsBackgroundService(connectionString, mgmtUrl, sp.GetRequiredService<ILogger<RabbitMqQueueMetricsBackgroundService>>()));
+        
+        builder.Services.AddSingleton<QueueMetrics>();
+        builder.Services.AddHostedService(sp => new QueueMetricsBackgroundService(
+                    connectionString, 
+                    mgmtUrl, 
+                    sp.GetRequiredService<ILogger<QueueMetricsBackgroundService>>(), 
+                    sp.GetRequiredService<QueueMetrics>())
+        );
 
         return builder;
     }
