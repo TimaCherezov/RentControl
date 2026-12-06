@@ -75,6 +75,36 @@ public class PaymentSucceededConsumerTests
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(BookingStatusEnum.Cancelled)]
+    [InlineData(BookingStatusEnum.ReadyForPickup)]
+    [InlineData(BookingStatusEnum.Active)]
+    [InlineData(BookingStatusEnum.Overdue)]
+    [InlineData(BookingStatusEnum.Returned)]
+    [InlineData(BookingStatusEnum.Completed)]
+    public async Task Consume_WhenBookingIsNotPendingOrConfirmed_DoesNotSaveOrPublish(
+        BookingStatusEnum status)
+    {
+        var booking = new BookingBuilder()
+            .WithStatus(status)
+            .Build();
+        var originalStatusChangedAt = booking.StatusChangedAt;
+        _bookings
+            .Setup(b => b.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(booking);
+        var consumer = CreateConsumer();
+        var context = CreateContext(booking.Id);
+
+        await consumer.Consume(context.Object);
+
+        Assert.Equal(status, booking.BookingStatus);
+        Assert.Equal(originalStatusChangedAt, booking.StatusChangedAt);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        context.Verify(
+            p => p.Publish(It.IsAny<OrderChanged>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static Mock<ConsumeContext<PaymentSucceeded>> CreateContext(Guid bookingId) =>
         TestConsumeContext.For(new PaymentSucceeded(bookingId));
 
