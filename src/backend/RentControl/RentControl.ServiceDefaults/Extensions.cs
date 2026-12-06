@@ -9,7 +9,9 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using RentControl.ServiceDefaults.Logging;
 using RabbitMQ.Client;
@@ -27,6 +29,8 @@ public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
+    private const string JaegerOtlpEndpointEnvVar = "JAEGER_OTLP_ENDPOINT";
+    private const string NpgsqlActivitySourceName = "Npgsql";
 
     public static IServiceCollection AddCorrelationContext(this IServiceCollection services)
     {
@@ -120,6 +124,7 @@ public static class Extensions
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
                     .AddSource(DiagnosticHeaders.DefaultListenerName)
+                    .AddSource(NpgsqlActivitySourceName)
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
                         tracing.Filter = context =>
@@ -138,8 +143,12 @@ public static class Extensions
 
     private static TBuilder AddOpenTelemetryExporters<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
+        if (builder.TryAddJaegerExporter())
+        {
+            return builder;
+        }
+        
         var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
-
         if (useOtlpExporter)
         {
             builder.Services.AddOpenTelemetry().UseOtlpExporter();
@@ -153,6 +162,24 @@ public static class Extensions
         //}
 
         return builder;
+    }
+    
+    private static bool TryAddJaegerExporter<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        var jaegerEndpoint = builder.Configuration[JaegerOtlpEndpointEnvVar];
+        if (string.IsNullOrWhiteSpace(jaegerEndpoint))
+            return false;
+
+        builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
+            tracing
+                .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
+                .AddOtlpExporter(options =>
+                {
+                    options.Endpoint = new Uri(jaegerEndpoint);
+                    options.Protocol = OtlpExportProtocol.Grpc;
+                }));
+
+        return true;
     }
 
     public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
