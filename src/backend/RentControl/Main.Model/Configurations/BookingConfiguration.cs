@@ -10,6 +10,8 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
     {
         builder.Property(b => b.StatusChangedAt).HasDefaultValueSql("now()");
         builder.Property(b => b.BookingStatus).HasConversion<string>();
+        builder.Property(b => b.TotalRentalCost).HasPrecision(18, 2);
+        builder.Property(b => b.DepositAmount).HasPrecision(18, 2);
 
         builder.HasIndex(b => b.UserId);
         builder.HasIndex(b => b.StartAt);
