@@ -48,7 +48,33 @@ public class WorkerPaymentEventsTests(MainApiFixture fixture)
         }
     }
 
-    private async Task<(Guid BookingId, Guid UserId)> SeedBookingAsync()
+    [Fact]
+    public async Task PaymentSucceeded_WhenBookingCancelled_DoesNotConfirmOrPublishOrderChanged()
+    {
+        var (cancelledBookingId, _) = await SeedBookingAsync(BookingStatusEnum.Cancelled);
+        var (pendingBookingId, pendingUserId) = await SeedBookingAsync(BookingStatusEnum.Pending);
+
+        var probe = new OrderChangedProbe();
+        await using var bus = await MassTransitTestHost.StartConsumerAsync(
+            fixture.RabbitMqConnectionString,
+            "worker-events-tests-cancelled-probe",
+            probe);
+
+        await bus.Publish(new PaymentSucceeded(cancelledBookingId));
+        await bus.Publish(new PaymentSucceeded(pendingBookingId));
+
+        var received = await probe.NextAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(pendingBookingId, received.BookingId);
+        Assert.Equal(pendingUserId, received.UserId);
+        Assert.Equal(nameof(BookingStatusEnum.Confirmed), received.Status);
+
+        await using var db = fixture.CreateDbContext();
+        var cancelledBooking = await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == cancelledBookingId);
+        Assert.Equal(BookingStatusEnum.Cancelled, cancelledBooking.BookingStatus);
+    }
+
+    private async Task<(Guid BookingId, Guid UserId)> SeedBookingAsync(
+        BookingStatusEnum status = BookingStatusEnum.Pending)
     {
         var suffix = Guid.NewGuid().ToString("N");
         var user = new User { Id = Guid.NewGuid(), Name = "worker-test", Email = $"wt-{suffix}@test.local", PasswordHash = "hash" };
@@ -79,7 +105,7 @@ public class WorkerPaymentEventsTests(MainApiFixture fixture)
             StartAt = DateTimeOffset.UtcNow.AddDays(1),
             EndAt = DateTimeOffset.UtcNow.AddDays(2),
             DepositAmount = 100m,
-            BookingStatus = BookingStatusEnum.Pending,
+            BookingStatus = status,
             StatusChangedAt = DateTimeOffset.UtcNow,
             User = user,
         };
