@@ -93,4 +93,19 @@ if (IsEnabled(ServiceNames.Front))
         .WithReference(paymentsApi!).WaitFor(paymentsApi!);
 }
 
+var prometheus = builder.AddContainer("prometheus", "prom/prometheus:v2.53.0")
+    .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway")
+    .WithEntrypoint("/etc/prometheus/entrypoint.sh")
+    .WithBindMount("prometheus/entrypoint.sh", "/etc/prometheus/entrypoint.sh")
+    .WithHttpEndpoint(port: 9090, targetPort: 9090, name: "ui");
+
+if (mainApi is not null) prometheus.WithReference(mainApi);
+if (realtimeApi is not null) prometheus.WithReference(realtimeApi);
+if (paymentsApi is not null) prometheus.WithReference(paymentsApi);
+if (mainWorker is not null) prometheus.WithReference(mainWorker);
+
+builder.AddContainer("grafana", "grafana/grafana:11.4.0")
+    .WithBindMount("grafana/datasources.yml", "/etc/grafana/provisioning/datasources/datasources.yml")
+    .WithHttpEndpoint(port: 3000, targetPort: 3000, name: "ui");
+
 builder.Build().Run();
