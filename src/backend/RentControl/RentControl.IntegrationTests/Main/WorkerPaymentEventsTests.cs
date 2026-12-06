@@ -3,6 +3,7 @@ using Main.Model;
 using Main.Model.Models;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RentControl.Common.IntegrationEvents;
 using RentControl.IntegrationTests.Infrastructure;
 using RentControl.IntegrationTests.Main.Infrastructure;
@@ -52,7 +53,15 @@ public class WorkerPaymentEventsTests(MainApiFixture fixture)
     public async Task PaymentSucceeded_WhenBookingCancelled_DoesNotConfirmOrPublishOrderChanged()
     {
         var (cancelledBookingId, _) = await SeedBookingAsync(BookingStatusEnum.Cancelled);
-        var (pendingBookingId, pendingUserId) = await SeedBookingAsync(BookingStatusEnum.Pending);
+        DateTimeOffset originalStatusChangedAt;
+        await using (var db = fixture.CreateDbContext())
+        {
+            originalStatusChangedAt = await db.Bookings
+                .AsNoTracking()
+                .Where(b => b.Id == cancelledBookingId)
+                .Select(b => b.StatusChangedAt)
+                .SingleAsync();
+        }
 
         var probe = new OrderChangedProbe();
         await using var bus = await MassTransitTestHost.StartConsumerAsync(
@@ -60,17 +69,21 @@ public class WorkerPaymentEventsTests(MainApiFixture fixture)
             "worker-events-tests-cancelled-probe",
             probe);
 
+        var observer = new PaymentSucceededConsumeObserver(cancelledBookingId);
+        var workerBus = fixture.WorkerServices.GetRequiredService<IBusControl>();
+        using var subscription = workerBus.ConnectConsumeObserver(observer);
+
         await bus.Publish(new PaymentSucceeded(cancelledBookingId));
-        await bus.Publish(new PaymentSucceeded(pendingBookingId));
+        await observer.Completed.WaitAsync(TimeSpan.FromSeconds(30));
 
-        var received = await probe.NextAsync(TimeSpan.FromSeconds(30));
-        Assert.Equal(pendingBookingId, received.BookingId);
-        Assert.Equal(pendingUserId, received.UserId);
-        Assert.Equal(nameof(BookingStatusEnum.Confirmed), received.Status);
+        await using (var db = fixture.CreateDbContext())
+        {
+            var cancelledBooking = await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == cancelledBookingId);
+            Assert.Equal(BookingStatusEnum.Cancelled, cancelledBooking.BookingStatus);
+            Assert.Equal(originalStatusChangedAt, cancelledBooking.StatusChangedAt);
+        }
 
-        await using var db = fixture.CreateDbContext();
-        var cancelledBooking = await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == cancelledBookingId);
-        Assert.Equal(BookingStatusEnum.Cancelled, cancelledBooking.BookingStatus);
+        await probe.EnsureNoMessageAsync(cancelledBookingId, TimeSpan.FromSeconds(2));
     }
 
     private async Task<(Guid BookingId, Guid UserId)> SeedBookingAsync(
@@ -134,7 +147,56 @@ public class WorkerPaymentEventsTests(MainApiFixture fixture)
             }
         }
 
+        public async Task EnsureNoMessageAsync(Guid bookingId, TimeSpan timeout)
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            try
+            {
+                while (await _messages.Reader.WaitToReadAsync(cts.Token))
+                {
+                    while (_messages.Reader.TryRead(out var message))
+                    {
+                        Assert.NotEqual(bookingId, message.BookingId);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Ожидаемый таймаут: сообщений для bookingId не поступило.
+            }
+        }
+
         public Task Consume(ConsumeContext<OrderChanged> context)
             => _messages.Writer.WriteAsync(context.Message).AsTask();
+    }
+
+    private sealed class PaymentSucceededConsumeObserver(Guid bookingId) : IConsumeObserver
+    {
+        private readonly TaskCompletionSource _completed =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Completed => _completed.Task;
+
+        public Task PreConsume<T>(ConsumeContext<T> context) where T : class => Task.CompletedTask;
+
+        public Task PostConsume<T>(ConsumeContext<T> context) where T : class
+        {
+            if (context.Message is PaymentSucceeded msg && msg.BookingId == bookingId)
+            {
+                _completed.TrySetResult();
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task ConsumeFault<T>(ConsumeContext<T> context, Exception exception) where T : class
+        {
+            if (context.Message is PaymentSucceeded msg && msg.BookingId == bookingId)
+            {
+                _completed.TrySetException(exception);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 }

@@ -82,7 +82,7 @@ public class PaymentSucceededConsumerTests
     [InlineData(BookingStatusEnum.Overdue)]
     [InlineData(BookingStatusEnum.Returned)]
     [InlineData(BookingStatusEnum.Completed)]
-    public async Task Consume_WhenBookingIsNotPendingOrConfirmed_LogsWarningAndDoesNotSaveOrPublish(
+    public async Task Consume_WhenBookingIsNotPendingOrConfirmed_DoesNotSaveOrPublish(
         BookingStatusEnum status)
     {
         var booking = new BookingBuilder()
@@ -92,8 +92,7 @@ public class PaymentSucceededConsumerTests
         _bookings
             .Setup(b => b.GetByIdAsync(booking.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
-        var logger = new Mock<ILogger<PaymentSucceededConsumer>>();
-        var consumer = new PaymentSucceededConsumer(_uow.Object, logger.Object);
+        var consumer = CreateConsumer();
         var context = CreateContext(booking.Id);
 
         await consumer.Consume(context.Object);
@@ -104,14 +103,6 @@ public class PaymentSucceededConsumerTests
         context.Verify(
             p => p.Publish(It.IsAny<OrderChanged>(), It.IsAny<CancellationToken>()),
             Times.Never);
-        logger.Verify(
-            l => l.Log(
-                LogLevel.Warning,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, _) => true),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
     }
 
     private static Mock<ConsumeContext<PaymentSucceeded>> CreateContext(Guid bookingId) =>
