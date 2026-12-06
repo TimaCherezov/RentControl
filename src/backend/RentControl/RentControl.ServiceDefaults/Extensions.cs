@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using OpenTelemetry;
 using OpenTelemetry.Exporter;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -114,6 +114,7 @@ public static class Extensions
         });
 
         builder.Services.AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
             .WithMetrics(metrics =>
             {
                 metrics.AddAspNetCoreInstrumentation()
@@ -143,16 +144,15 @@ public static class Extensions
 
     private static TBuilder AddOpenTelemetryExporters<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        if (builder.TryAddJaegerExporter())
-        {
-            return builder;
-        }
-        
         var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
         if (useOtlpExporter)
         {
-            builder.Services.AddOpenTelemetry().UseOtlpExporter();
+            builder.Services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddOtlpExporter());
+            builder.Services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddOtlpExporter());
+            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddOtlpExporter());
         }
+
+        builder.AddJaegerExporter();
 
         // Uncomment the following lines to enable the Azure Monitor exporter (requires the Azure.Monitor.OpenTelemetry.AspNetCore package)
         //if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
@@ -163,23 +163,21 @@ public static class Extensions
 
         return builder;
     }
-    
-    private static bool TryAddJaegerExporter<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+
+    private static TBuilder AddJaegerExporter<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         var jaegerEndpoint = builder.Configuration[JaegerOtlpEndpointEnvVar];
-        if (string.IsNullOrWhiteSpace(jaegerEndpoint))
-            return false;
-
-        builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
-            tracing
-                .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
-                .AddOtlpExporter(options =>
+        if (!string.IsNullOrWhiteSpace(jaegerEndpoint))
+        {
+            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
+                tracing.AddOtlpExporter(options =>
                 {
                     options.Endpoint = new Uri(jaegerEndpoint);
                     options.Protocol = OtlpExportProtocol.Grpc;
                 }));
+        }
 
-        return true;
+        return builder;
     }
 
     public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
