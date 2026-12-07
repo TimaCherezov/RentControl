@@ -30,13 +30,16 @@ E2E ловит то, что не видно тестам отдельных се
 
 ## Инфраструктура
 
-Сейчас один профиль запуска: тесты поднимают приложение через Aspire AppHost со стартом `main-api`, `main-worker` и `payments-api`, плюс Postgres (базы `maindb`, `paymentsdb`) и RabbitMQ. `realtime-api` и фронт не поднимаются. Набор сервисов задаётся параметром `Services` в [AppHostFixture.cs](AppHostFixture.cs).
+Сейчас два профиля запуска (общая база — [AppHostFixtureBase.cs](AppHostFixtureBase.cs)), оба поднимают приложение через Aspire AppHost с Postgres (базы `maindb`, `paymentsdb`) и RabbitMQ, фронт не поднимается. Набор сервисов задаётся параметром `Services`:
 
-Сценарии оплаты проходят через события RabbitMQ (`OrderCreated` → `InvoiceCreated` → `PaymentSucceeded`), поэтому нужен и воркер. Ожидание асинхронной обработки — периодический опрос HTTP-эндпоинтов через `Polling.WaitUntilAsync` (дедлайн 60 с, без `Thread.Sleep`).
+- [AppHostFixture.cs](AppHostFixture.cs) (`AppHost`) — старт `main-api`, `main-worker` и `payments-api` без `realtime-api` и `jaeger`.
+- [TracingAppHostFixture.cs](TracingAppHostFixture.cs) (`TracingAppHost`, без параллелизации) — старт `main-api`, `main-worker`, `payments-api`, `realtime-api` и `jaeger` (`jaegertracing/jaeger:2.23.0`) для проверки сквозной трассировки через Jaeger API v3 ([JaegerTraceClient.cs](Utils/JaegerTraceClient.cs)).
+
+Сценарии оплаты проходят через события RabbitMQ (`OrderCreated` → `InvoiceCreated` → `PaymentSucceeded` → `OrderChanged`), поэтому нужен и воркер. Ожидание асинхронной обработки и появления трейсов в Jaeger — периодический опрос HTTP-эндпоинтов через `Polling.WaitUntilAsync` (дедлайн 60 с по умолчанию и 30 с для Jaeger, без `Thread.Sleep`).
 
 Миграции: `maindb` накатывается фикстурой явно; `paymentsdb` мигрирует сам Payments.Api (Development).
 
-API не позволяет создать админа (регистрация всегда даёт роль Client), поэтому фикстура сеет тестового админа: регистрация через HTTP + повышение роли прямым обновлением в maindb ([AdminSeeder.cs](Utils/AdminSeeder.cs)). Каталог для брони (локация, товар, юнит) создаётся в тестах через HTTP админскими эндпоинтами ([TestCatalog.cs](Utils/TestCatalog.cs)).
+API не позволяет создать админа (регистрация всегда даёт роль Client), поэтому фикстура сеет тестового админа: регистрация через HTTP + повышение роли прямым обновлением в maindb ([AdminSeeder.cs](Utils/AdminSeeder.cs)). Каталог для брони (локация, товар, юнит) создаётся в тестах через HTTP админскими эндпоинтами ([TestCatalog.cs](Utils/TestCatalog.cs)), общие шаги по броням и оплате вынесены в [TestBookings.cs](Utils/TestBookings.cs) и [TestPayments.cs](Utils/TestPayments.cs).
 
 > **Правило:** если изменил инфраструктуру тестов (состав сервисов, контейнеры, схема подъёма, зависимости) — обнови этот раздел: что теперь поднимается и как.
 
@@ -45,7 +48,7 @@ API не позволяет создать админа (регистрация 
 ### Запуск приложения
 
 - Приложение поднимается только через `DistributedApplicationTestingBuilder.CreateAsync<Projects.RentControl_AppHost>()`. Ручной запуск Kestrel, docker compose и т.п. в тестах запрещён.
-- Одна общая фикстура на все тесты (xUnit collection fixture + `IAsyncLifetime`): старт стека дорогой, приложение не пересоздаётся на каждый тест-класс.
+- Одна общая фикстура на коллекцию тестов (xUnit collection fixture + `IAsyncLifetime`): старт стека дорогой, приложение не пересоздаётся на каждый тест-класс.
 - Готовность сервисов ожидается только через `WaitForResourceHealthyAsync` с таймаутом и `CancellationToken`. Никаких `Thread.Sleep` и бесконечных ожиданий.
 - У сервисов должны быть настроены health checks — иначе ожидание healthy не гарантирует готовность принимать запросы.
 - Миграции БД накатываются явно в фикстуре до запуска тестов.

@@ -17,7 +17,7 @@ public static class PaymentsModelExtensions
         // а Consumer Outbox MassTransit открывает собственные транзакции на консьюмерах.
         builder.AddNpgsqlDbContext<PaymentsDbContext>(connectionName,
             configureSettings: settings => settings.DisableRetry = true,
-            configureDbContextOptions: opt => opt.UseQueryLocks());  
+            configureDbContextOptions: opt => opt.UseQueryLocks());
         builder.Services.AddDbContextFactory<PaymentsDbContext>();
 
         builder.Services.AddSingleton<IUnitOfWorkFactory<IPaymentsUnitOfWork>, PaymentsUnitOfWorkFactory>();
