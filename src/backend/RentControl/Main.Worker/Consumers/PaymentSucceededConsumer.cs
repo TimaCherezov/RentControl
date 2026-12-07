@@ -26,6 +26,15 @@ public class PaymentSucceededConsumer(
             return;
         }
 
+        if (booking.BookingStatus != BookingStatusEnum.Pending)
+        {
+            logger.LogWarning(
+                "Бронь {BookingId} в статусе {BookingStatus} не может быть подтверждена через PaymentSucceeded, сообщение пропущено",
+                message.BookingId,
+                booking.BookingStatus);
+            return;
+        }
+
         booking.BookingStatus = BookingStatusEnum.Confirmed;
         booking.StatusChangedAt = DateTimeOffset.UtcNow;
         await uow.SaveChangesAsync(ct);

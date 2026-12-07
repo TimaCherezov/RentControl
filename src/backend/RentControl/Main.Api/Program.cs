@@ -49,6 +49,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using RentControl.ServiceDefaults.Exceptions;
+using RentControl.ServiceDefaults.Logging;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -56,6 +57,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.AddPostgresHealthCheck("maindb");
 builder.AddRabbitMqHealthCheck();
+builder.AddQueueMetrics();
 
 builder.AddMainDatabase("maindb");
 
@@ -150,14 +152,17 @@ builder.Services.AddMassTransit(cfg =>
     });
 
     cfg.UsingRabbitMq(
-        (_, rmq) =>
+        (context, rmq) =>
         {
             rmq.Host(builder.Configuration.GetConnectionString("rabbitmq"));
+            rmq.UseCorrelationId(context);
         }
     );
 });
 
 var app = builder.Build();
+
+app.UseServiceDefaultsLogging();
 
 if (app.Environment.IsDevelopment())
 {

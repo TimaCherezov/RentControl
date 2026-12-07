@@ -9,6 +9,8 @@ data:
   ServiceDiscovery__MainApi: "http://main-api"
   Storage__ImageBaseUrl: "http://localhost:30080/images"
   RabbitMQ__Host: rabbitmq
+  OTEL_EXPORTER_OTLP_ENDPOINT: "https://fiit-backend-telemetry.duckdns.org"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
 ---
 apiVersion: v1
 kind: Secret
@@ -23,3 +25,5 @@ stringData:
   ConnectionStrings__rabbitmq: "amqp://rentcontrol:rc-rabbit-pass@rabbitmq:5672"
   rabbitmq-user: "rentcontrol"
   rabbitmq-password: "rc-rabbit-pass"
+  # Заполнить реальным Basic-токеном в кластере (не коммитить креды в git).
+  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic REPLACE_WITH_BASE64_CREDENTIALS"

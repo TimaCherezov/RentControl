@@ -10,6 +10,7 @@ public class ProductUnitConfiguration : IEntityTypeConfiguration<ProductUnit>
     {
         builder.Property(pu => pu.SerialNumber).HasMaxLength(255);
         builder.Property(pu => pu.State).HasConversion<string>();
+        builder.Property(pu => pu.PurchasePrice).HasPrecision(18, 2);
 
         builder.HasIndex(pu => new { pu.ProductId, pu.SerialNumber }).IsUnique();
 
