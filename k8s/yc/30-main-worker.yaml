@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-worker
+  namespace: rentcontrol
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: main-worker
+  template:
+    metadata:
+      labels:
+        app: main-worker
+    spec:
+      containers:
+        - name: main-worker
+          image: ghcr.io/timacherezov/rentcontrol/main.worker:latest
+          imagePullPolicy: Always
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "Main.Worker"
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: app-secrets

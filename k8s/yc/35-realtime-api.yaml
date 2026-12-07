@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime-api
+  namespace: rentcontrol
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: realtime-api
+  template:
+    metadata:
+      labels:
+        app: realtime-api
+    spec:
+      containers:
+        - name: realtime-api
+          image: ghcr.io/timacherezov/rentcontrol/realtime.api:latest
+          imagePullPolicy: Always
+          securityContext:
+            capabilities:
+              add:
+                - NET_BIND_SERVICE
+          ports:
+            - containerPort: 80
+              name: http
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "Realtime.Api"
+          envFrom:
+            - configMapRef:
+                name: app-config
+            - secretRef:
+                name: app-secrets
+          startupProbe:
+            httpGet:
+              path: /alive
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /alive
+              port: http
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime-api
+  namespace: rentcontrol
+spec:
+  type: ClusterIP
+  selector:
+    app: realtime-api
+  ports:
+    - port: 80
+      targetPort: http
