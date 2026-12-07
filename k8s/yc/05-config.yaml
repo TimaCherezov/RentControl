@@ -26,8 +26,8 @@ stringData:
   # Заполнить реальными данными Managed PostgreSQL перед kubectl apply (не коммитить креды в git).
   ConnectionStrings__maindb: "Host=REPLACE_WITH_PG_FQDN;Port=6432;Database=maindb;Username=REPLACE_WITH_PG_USER;Password=REPLACE_WITH_PG_PASSWORD;SSL Mode=Require;Trust Server Certificate=true"
   ConnectionStrings__paymentsdb: "Host=REPLACE_WITH_PG_FQDN;Port=6432;Database=paymentsdb;Username=REPLACE_WITH_PG_USER;Password=REPLACE_WITH_PG_PASSWORD;SSL Mode=Require;Trust Server Certificate=true"
-  ConnectionStrings__rabbitmq: "amqp://rentcontrol:REPLACE_WITH_RABBITMQ_PASSWORD@rabbitmq:5672"
+  ConnectionStrings__rabbitmq: "amqp://rentcontrol:rc-rabbit-pass@rabbitmq:5672"
   rabbitmq-user: "rentcontrol"
-  rabbitmq-password: "REPLACE_WITH_RABBITMQ_PASSWORD"
+  rabbitmq-password: "rc-rabbit-pass"
   # Заполнить реальным Basic-токеном в кластере (не коммитить креды в git).
   OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic REPLACE_WITH_BASE64_CREDENTIALS"
