@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: rentcontrol
+data:
+  # Development оставлен намеренно для быстрого стенда:
+  # включаются авто-миграции EF Core при старте Main.Api / Payments.Api и /health, /alive.
+  ASPNETCORE_ENVIRONMENT: "Development"
+  DOTNET_ENVIRONMENT: "Development"
+  ServiceDiscovery__MainApi: "http://main-api"
+  # Заменить <EXTERNAL-IP> на белый IP балансировщика ingress-nginx.
+  Storage__ImageBaseUrl: "http://REPLACE_WITH_EXTERNAL_IP/images"
+  RabbitMQ__Host: rabbitmq
+  RabbitMq__ManagementUrl: "http://rabbitmq:15672"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "https://fiit-backend-telemetry.duckdns.org"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secrets
+  namespace: rentcontrol
+type: Opaque
+stringData:
+  # Заполнить реальными данными Managed PostgreSQL перед kubectl apply (не коммитить креды в git).
+  ConnectionStrings__maindb: "Host=REPLACE_WITH_PG_FQDN;Port=6432;Database=maindb;Username=REPLACE_WITH_PG_USER;Password=REPLACE_WITH_PG_PASSWORD;SSL Mode=Require;Trust Server Certificate=true"
+  ConnectionStrings__paymentsdb: "Host=REPLACE_WITH_PG_FQDN;Port=6432;Database=paymentsdb;Username=REPLACE_WITH_PG_USER;Password=REPLACE_WITH_PG_PASSWORD;SSL Mode=Require;Trust Server Certificate=true"
+  ConnectionStrings__rabbitmq: "amqp://rentcontrol:rc-rabbit-pass@rabbitmq:5672"
+  rabbitmq-user: "rentcontrol"
+  rabbitmq-password: "rc-rabbit-pass"
+  # Заполнить реальным Basic-токеном в кластере (не коммитить креды в git).
+  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic REPLACE_WITH_BASE64_CREDENTIALS"
