@@ -16,12 +16,13 @@ public sealed class QueueMetricsBackgroundService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(interval);
-        var http = httpFactory.CreateClient(ClientName);
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
+                using var http = httpFactory.CreateClient(ClientName);
+
                 var queues = await http.GetFromJsonAsync<List<QueueInfo>>(
                     "api/queues",
                     stoppingToken
