@@ -12,6 +12,7 @@ data:
   # Заменить <EXTERNAL-IP> на белый IP балансировщика ingress-nginx.
   Storage__ImageBaseUrl: "http://REPLACE_WITH_EXTERNAL_IP/images"
   RabbitMQ__Host: rabbitmq
+  RabbitMq__ManagementUrl: "http://rabbitmq:15672"
   OTEL_EXPORTER_OTLP_ENDPOINT: "https://fiit-backend-telemetry.duckdns.org"
   OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
 ---
