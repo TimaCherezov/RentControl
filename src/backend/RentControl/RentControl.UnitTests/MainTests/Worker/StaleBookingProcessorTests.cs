@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Main.Model.Models;
 using Main.Model.Repositories;
 using Main.Model.UnitOfWork;
@@ -203,10 +204,20 @@ public class StaleBookingProcessorTests
             .ReturnsAsync(cancelled);
     }
 
-    private StaleBookingProcessor CreateProcessor() =>
-        new(
+    private StaleBookingProcessor CreateProcessor()
+    {
+        var meterFactory = new Mock<IMeterFactory>();
+        meterFactory
+            .Setup(f => f.Create(It.IsAny<MeterOptions>()))
+            .Returns((MeterOptions options) => new Meter(options));
+
+        var workerMetrics = new WorkerMetrics(meterFactory.Object);
+
+        return new(
             _uow.Object,
             _stateStore.Object,
             _publishEndpoint.Object,
-            Mock.Of<ILogger<StaleBookingProcessor>>());
+            Mock.Of<ILogger<StaleBookingProcessor>>(), workerMetrics
+        );
+    }
 }

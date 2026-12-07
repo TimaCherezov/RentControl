@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Main.Model.Models;
 using Main.Model.UnitOfWork;
 using MassTransit;
@@ -9,7 +10,9 @@ public sealed class StaleBookingProcessor(
     IMainUnitOfWork uow,
     IWorkerTaskStateStore stateStore,
     IPublishEndpoint publishEndpoint,
-    ILogger<StaleBookingProcessor> logger)
+    ILogger<StaleBookingProcessor> logger,
+    WorkerMetrics workerMetrics
+)
 {
     public const string TaskName = "stale-booking-canceller";
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(2);
@@ -22,7 +25,14 @@ public sealed class StaleBookingProcessor(
         var candidates = await uow.Bookings.GetStalePendingCandidatesAsync(
             staleBefore,
             BatchSize,
-            cancellationToken);
+            cancellationToken
+        );
+
+        var pending = candidates.Count;
+        workerMetrics.PendingTasks.Record(
+            pending,
+            new KeyValuePair<string, object?>("task", TaskName)
+        );
 
         foreach (var candidate in candidates)
         {
@@ -32,21 +42,30 @@ public sealed class StaleBookingProcessor(
 
     private async Task ProcessBookingAsync(
         StaleBookingCandidate candidate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var bookingId = candidate.BookingId;
         var lease = await stateStore.TryAcquireAsync(
             TaskName,
             bookingId,
             LeaseDuration,
-            cancellationToken);
+            cancellationToken
+        );
 
         if (lease.Status != WorkerTaskLeaseStatus.Acquired)
         {
+            workerMetrics.LeaseSkipped.Add(
+                1,
+                new KeyValuePair<string, object?>("task", TaskName),
+                new KeyValuePair<string, object?>("lease_status", lease.Status.ToString())
+            );
             return;
         }
 
         var leaseOwner = lease.LeaseOwner!.Value;
+        var startTimestamp = Stopwatch.GetTimestamp();
+        string status;
 
         try
         {
@@ -57,7 +76,8 @@ public sealed class StaleBookingProcessor(
                         bookingId,
                         candidate.StatusChangedAt,
                         DateTimeOffset.UtcNow,
-                        cancellationToken);
+                        cancellationToken
+                    );
 
                     if (changed)
                     {
@@ -65,32 +85,42 @@ public sealed class StaleBookingProcessor(
                             new OrderChanged(
                                 bookingId,
                                 candidate.UserId,
-                                nameof(BookingStatusEnum.Cancelled)),
-                            cancellationToken);
+                                nameof(BookingStatusEnum.Cancelled)
+                            ),
+                            cancellationToken
+                        );
                     }
 
                     await stateStore.CompleteAsync(
                         TaskName,
                         bookingId,
                         leaseOwner,
-                        cancellationToken);
+                        cancellationToken
+                    );
                     return changed;
                 },
-                cancellationToken);
+                cancellationToken
+            );
+
+            status = cancelled ? "cancelled" : "noop";
 
             if (cancelled)
             {
                 logger.LogInformation(
                     "Зависшая бронь {BookingId} отменена, единица товара освобождена",
-                    bookingId);
+                    bookingId
+                );
             }
         }
         catch (Exception exception)
         {
+            status = "failed";
+
             logger.LogError(
                 exception,
                 "Не удалось обработать зависшую бронь {BookingId}",
-                bookingId);
+                bookingId
+            );
 
             try
             {
@@ -99,15 +129,23 @@ public sealed class StaleBookingProcessor(
                     bookingId,
                     leaseOwner,
                     exception.ToString(),
-                    CancellationToken.None);
+                    CancellationToken.None
+                );
             }
             catch (Exception stateException)
             {
                 logger.LogError(
                     stateException,
                     "Не удалось сохранить состояние Failed для зависшей брони {BookingId}",
-                    bookingId);
+                    bookingId
+                );
             }
         }
+
+        workerMetrics.JobDuration.Record(
+            Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds,
+            new KeyValuePair<string, object?>("task", TaskName),
+            new KeyValuePair<string, object?>("status", status)
+        );
     }
 }

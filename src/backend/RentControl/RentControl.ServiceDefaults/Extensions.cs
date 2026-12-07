@@ -1,7 +1,6 @@
 using MassTransit.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -15,10 +14,12 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using RentControl.ServiceDefaults.Logging;
 using RabbitMQ.Client;
+using RentControl.ServiceDefaults;
 using Serilog;
 using Serilog.Enrichers.Span;
 using Serilog.Events;
 using Serilog.Formatting.Json;
+using System.Text;
 
 namespace Microsoft.Extensions.Hosting;
 
@@ -119,8 +120,16 @@ public static class Extensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    .AddMeter(MeterNames.Worker)
+                    .AddMeter(MeterNames.Queue)
+                    .AddMeter("Npgsql")
+                    .AddMeter("MassTransit");
+
+                if (builder is WebApplicationBuilder)
+                    metrics.AddPrometheusExporter();
             })
+
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
@@ -253,6 +262,67 @@ public static class Extensions
         return builder;
     }
 
+    public static TBuilder AddQueueMetrics<TBuilder>(
+        this TBuilder builder,
+        string connectionName = "rabbitmq")
+        where TBuilder : IHostApplicationBuilder 
+    {
+        var connectionString = builder.Configuration.GetConnectionString(connectionName);
+    
+        var mgmtUrl = builder.Configuration["RabbitMq:ManagementUrl"];
+
+        // Poller опционален: без management URL (напр. интеграционные тесты) просто не включаем.
+        if (string.IsNullOrWhiteSpace(mgmtUrl) || string.IsNullOrWhiteSpace(connectionString))
+            return builder;
+        
+        builder.Services.AddHttpClient(QueueMetricsBackgroundService.ClientName, client 
+                => client.ConfigureForQueue(connectionString, mgmtUrl));
+        builder.Services.AddSingleton<QueueMetrics>();
+        builder.Services.AddHostedService(sp => new QueueMetricsBackgroundService(
+                    sp.GetRequiredService<ILogger<QueueMetricsBackgroundService>>(), 
+                    sp.GetRequiredService<QueueMetrics>(),
+                    sp.GetRequiredService<IHttpClientFactory>())
+        );
+
+        return builder;
+    }
+
+    private static HttpClient ConfigureForQueue(
+        this HttpClient client,
+        string connectionString,
+        string mgmtUrl
+    )
+    {
+        if (
+            !Uri.TryCreate(connectionString, UriKind.Absolute, out var uri)
+            || string.IsNullOrEmpty(uri.UserInfo)
+        )
+            throw new InvalidOperationException(
+                "Connection string must be a valid absolute URI containing user credentials (userinfo)."
+            );
+
+        if (
+            !Uri.TryCreate(
+                mgmtUrl.EndsWith('/') ? mgmtUrl : mgmtUrl + "/",
+                UriKind.Absolute,
+                out var baseUri
+            )
+        )
+            throw new InvalidOperationException(
+                "RabbitMQ Management URL must be a valid absolute URI."
+            );
+
+        var userInfo = Uri.UnescapeDataString(uri.UserInfo);
+
+        client.BaseAddress = baseUri;
+
+        client.DefaultRequestHeaders.Authorization = new(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(userInfo))
+        );
+        return client;
+    }
+
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         app.MapHealthChecks(HealthEndpointPath, new HealthCheckOptions
@@ -264,6 +334,8 @@ public static class Extensions
         {
             Predicate = r => r.Tags.Contains("live")
         });
+
+        app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
         return app;
     }
