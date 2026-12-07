@@ -9,6 +9,7 @@ data:
   ServiceDiscovery__MainApi: "http://main-api"
   Storage__ImageBaseUrl: "http://localhost:30080/images"
   RabbitMQ__Host: rabbitmq
+  RabbitMq__ManagementUrl: "http://rabbitmq-ui:15672"
   OTEL_EXPORTER_OTLP_ENDPOINT: "https://fiit-backend-telemetry.duckdns.org"
   OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
 ---
