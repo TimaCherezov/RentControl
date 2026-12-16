@@ -1,5 +1,49 @@
 # RentControl
 
+## О проекте
+
+RentControl — сервис аренды инструментов и оборудования. Пользователь выбирает товар и даты, бронирует единицу в пункте выдачи и оплачивает депозит — после оплаты бронь подтверждается. Бэкенд — микросервисы на .NET 10, фронтенд — SPA на React.
+
+## Стек
+
+| Слой | Технологии |
+|---|---|
+| Бэкенд | .NET 10, ASP.NET Core, EF Core + PostgreSQL, MassTransit + RabbitMQ (Transactional Outbox/Inbox, retry/DLQ), SignalR |
+| Авторизация | JWT (RS256): `Main.Api` подписывает токены и раздаёт публичные ключи через JWKS, остальные сервисы проверяют их по JWKS |
+| Фронтенд | React 19, TypeScript, Vite, TanStack Query, Tailwind CSS, `@microsoft/signalr` |
+| Наблюдаемость | OpenTelemetry: Jaeger (трейсы), Prometheus + Grafana (метрики) |
+| Тесты | xUnit: юнит (`RentControl.UnitTests`), интеграционные (`RentControl.IntegrationTests`), e2e (`RentControl.E2ETests`) |
+| Запуск и деплой | .NET Aspire (`RentControl.AppHost`), Docker + Kubernetes (minikube), GitHub Actions |
+
+## Структура репозитория
+
+- `src/backend/RentControl/` — solution: `Main.Api`, `Payments.Api`, `Realtime.Api`, `Main.Worker`, `*.Model` (модели и миграции), `RentControl.AppHost`, `RentControl.ServiceDefaults`, тесты;
+- `src/frontend/RentControl/` — фронтенд (React + Vite);
+- `k8s/` — манифесты деплоя; `.github/workflows/` — CI/CD.
+
+## Быстрый старт
+
+```bash
+dotnet build src/backend/RentControl/RentControl.sln
+dotnet run --project src/backend/RentControl/RentControl.AppHost
+```
+
+AppHost поднимает сервисы, PostgreSQL, RabbitMQ и фронт одним запуском (адреса — в дашборде Aspire). Нужны Docker и Node.js. Подробности по тестам и метрикам — в [AGENTS.md](AGENTS.md).
+
+## Деплой и CI/CD
+
+Продукт деплоится как набор контейнеров в Kubernetes: пять сервисов (`Main.Api`, `Payments.Api`, `Main.Worker`, `Realtime.Api`, фронт) плюс Postgres и RabbitMQ. Манифесты лежат в [`k8s/`](k8s/), namespace — `rentcontrol`; локально вручную стек поднимается через `./k8s/deploy.sh` (minikube), подробности — в [k8s/README.md](k8s/README.md).
+
+CI/CD — GitHub Actions, конфигурация в [`.github/workflows/`](.github/workflows/):
+
+| Workflow | Триггер | Что делает |
+|---|---|---|
+| `build.yml` | pull request | сборка solution → юнит-тесты → интеграционные → e2e |
+| `release.yml` | push в `main` | инкрементит версию (`v0.1.0`, `v0.1.1`, …), ставит git-тег и собирает 5 Docker-образов в GHCR (`ghcr.io/<repo>/main.api:<тег>` и т.д.) |
+| `deploy.yml` | ручной запуск с тегом | проверяет тег, на self-hosted runner'е применяет `k8s/` и переключает образы (`kubectl set image`) на выбранный релиз, ждёт rollout |
+
+Цикл такой: PR проходит проверки → merge в `main` создаёт тег и образы в GHCR → ручной запуск `deploy.yml` выкатывает выбранную версию в кластер.
+
 ## RabbitMQ: топология
 
 MassTransit создаёт `fanout-exchange` для каждого типа сообщения и связывает его с очередями соответствующих consumers.
